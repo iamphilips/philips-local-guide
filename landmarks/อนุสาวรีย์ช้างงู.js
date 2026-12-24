@@ -165,7 +165,7 @@ export default function buildChangNguMonument(cx,baseY,cz,R,{THREE,clearGroup,mo
   mMain.userData={
     name:dtx('อนุสาวรีย์ช้างงู (วงเวียนนครเชียงแสน)'),
     typeKey:'typeMonument',
-    placeId:'chang-ngu-monument',
+    placeId:'20.269250-100.076900-fa58',
     lat:ROUNDABOUT_COORD[1],
     lng:ROUNDABOUT_COORD[0],
     mapsUrl:`https://www.google.com/maps/search/?api=1&query=${ROUNDABOUT_COORD[1]},${ROUNDABOUT_COORD[0]}`
