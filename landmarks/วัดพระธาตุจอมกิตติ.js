@@ -73,7 +73,7 @@ export default function buildChomKitti(cx,baseY,cz,R,{THREE,clearGroup,group,mon
   pushGeo(new THREE.BoxGeometry(2.58*R,0.11*R,0.08*R),C_STONE,0,0.10*R,-1.06*R);
   pushGeo(new THREE.BoxGeometry(0.08*R,0.11*R,1.98*R),C_STONE,-1.25*R,0.10*R,-0.12*R);
   pushGeo(new THREE.BoxGeometry(0.08*R,0.11*R,1.98*R),C_STONE,1.25*R,0.10*R,-0.12*R);
-  pushGeo(new THREE.BoxGeometry(0.22*R,0.02*R,0.34*R),C_RED,0.62*R,0.095*R,0.66*R);
+  pushGeo(new THREE.BoxGeometry(1.10*R,0.02*R,0.22*R),C_RED,0.52*R,0.095*R,0.62*R);
 
   /* 2. องค์พระธาตุจอมกิตติ (สัดส่วนสูง ~2.38*R เท่าแม่แบบอนุสาวรีย์ช้างงู) */
   const px=-0.56*R,pz=-0.18*R;
