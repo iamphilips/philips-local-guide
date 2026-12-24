@@ -73,7 +73,7 @@ export default function buildChomKitti(cx,baseY,cz,R,{THREE,clearGroup,group,mon
   pushGeo(new THREE.BoxGeometry(2.58*R,0.11*R,0.08*R),C_STONE,0,0.10*R,-1.06*R);
   pushGeo(new THREE.BoxGeometry(0.08*R,0.11*R,1.98*R),C_STONE,-1.25*R,0.10*R,-0.12*R);
   pushGeo(new THREE.BoxGeometry(0.08*R,0.11*R,1.98*R),C_STONE,1.25*R,0.10*R,-0.12*R);
-  pushGeo(new THREE.BoxGeometry(1.10*R,0.02*R,0.22*R),C_RED,0.52*R,0.095*R,0.62*R);
+  pushGeo(new THREE.BoxGeometry(0.22*R,0.02*R,0.34*R),C_RED,0.62*R,0.095*R,0.66*R);
 
   /* 2. องค์พระธาตุจอมกิตติ (สัดส่วนสูง ~2.38*R เท่าแม่แบบอนุสาวรีย์ช้างงู) */
   const px=-0.56*R,pz=-0.18*R;
@@ -117,25 +117,42 @@ export default function buildChomKitti(cx,baseY,cz,R,{THREE,clearGroup,group,mon
     addGlow(lx,0.69*R,lz,0.46*R);
   }
 
-  /* 3. โบสถ์ล้านนาข้างพระธาตุ (กะทัดรัด มินิมอล หลังคาส้มแดงซ้อน 2 ชั้น) */
-  const vx=0.58*R,vz=-0.20*R;
-  pushGeo(new THREE.BoxGeometry(1.12*R,0.12*R,0.82*R),C_STONE,vx,0.13*R,vz);
-  pushGeo(new THREE.BoxGeometry(1.00*R,0.42*R,0.68*R),C_WALL,vx,0.39*R,vz);
+ /* 3. โบสถ์ล้านนาขนานข้างพระธาตุ (หันหน้าจั่วออกฝั่งขวา +X หลังคาส้มแดงจั่วสูงลดหลั่น 2 ชั้นตามของจริง) */
+  const vx=0.56*R,vz=-0.22*R;
+  pushGeo(new THREE.BoxGeometry(1.12*R,0.10*R,0.78*R),C_STONE,vx,0.13*R,vz);
+  /* ผนังสีขาว + หน้าต่างแนวยาวฝั่งลานวัด (+Z) + เสามุขหน้าฝั่งขวา (+X) */
+  pushGeo(new THREE.BoxGeometry(0.86*R,0.36*R,0.62*R),C_WALL,vx-0.10*R,0.36*R,vz);
+  for(const wx of[-0.36,-0.16,0.04,0.24]){
+    pushGeo(new THREE.BoxGeometry(0.14*R,0.15*R,0.025*R),C_WOOD,vx+wx*R,0.38*R,vz+0.312*R);
+    pushGeo(new THREE.BoxGeometry(0.11*R,0.12*R,0.03*R),C_DARK,vx+wx*R,0.38*R,vz+0.314*R);
+  }
+  pushGeo(new THREE.BoxGeometry(0.03*R,0.26*R,0.22*R),C_WOOD,vx+0.335*R,0.31*R,vz);
+  pushGeo(new THREE.BoxGeometry(0.035*R,0.22*R,0.16*R),C_RED,vx+0.338*R,0.30*R,vz);
+  for(const sz of[-0.24,0.24])pushGeo(new THREE.CylinderGeometry(0.024*R,0.028*R,0.36*R,6),C_WALL,vx+0.48*R,0.36*R,vz+sz*R);
+  /* หลังคาจั่วล้านนาวางขนานแกน X (rx = -sl ด้านหลัง / +sl ด้านหน้า คว่ำเป็นทรง A ถูกต้อง + หน้าบันขาวกรอบไม้) */
   const addRoof=(rx,ry,rz,len,wid,h,hex)=>{
-    const sl=Math.atan2(h,wid*0.5),sw=Math.hypot(wid*0.58,h);
-    pushGeo(new THREE.BoxGeometry(len,0.045*R,sw),hex,rx,ry+h*0.52,rz-wid*0.28,sl);
-    pushGeo(new THREE.BoxGeometry(len,0.045*R,sw),hex,rx,ry+h*0.52,rz+wid*0.28,-sl);
-    pushGeo(new THREE.CylinderGeometry(0,wid*0.52,h,4),C_WALL,rx-len*0.46,ry+h*0.46,rz,0,Math.PI/4,0,0.08,1,1);
-    pushGeo(new THREE.CylinderGeometry(0,wid*0.52,h,4),C_WALL,rx+len*0.46,ry+h*0.46,rz,0,Math.PI/4,0,0.08,1,1);
-    pushGeo(new THREE.BoxGeometry(len+0.05*R,0.045*R,0.045*R),C_WOOD,rx,ry+h+0.01*R,rz);
+    const hw=wid*0.5,hl=len*0.5,sl=Math.atan2(h,hw),sw=Math.hypot(hw,h)+0.05*R,ghw=hw*0.88,ghl=hl-0.04*R;
+    pushGeo(new THREE.BoxGeometry(len,0.045*R,sw),hex,rx,ry+h*0.5,rz-hw*0.5,-sl);
+    pushGeo(new THREE.BoxGeometry(len,0.045*R,sw),hex,rx,ry+h*0.5,rz+hw*0.5,sl);
+    /* หน้าบันสีขาว 2 ด้าน + คานไม้แนวนอน */
+    cTmp.setHex(C_WALL);
+    pushTri(rx+ghl,ry,rz+ghw,rx+ghl,ry,rz-ghw,rx+ghl,ry+h,rz,cTmp.r,cTmp.g,cTmp.b);
+    pushTri(rx-ghl,ry,rz-ghw,rx-ghl,ry,rz+ghw,rx-ghl,ry+h,rz,cTmp.r,cTmp.g,cTmp.b);
     for(const s of[-1,1]){
-      const gx=rx+s*len*0.5;
-      pushTube([[gx,ry+h-0.01*R,rz],[gx+s*0.04*R,ry+h+0.08*R,rz],[gx+s*0.02*R,ry+h+0.17*R,rz]],f=>(0.026-0.018*f)*R,4,C_WOOD,3,true);
+      const gx=rx+s*hl;
+      pushGeo(new THREE.BoxGeometry(0.04*R,0.04*R,sw),C_WOOD,gx,ry+h*0.5+0.01*R,rz-hw*0.5,-sl);
+      pushGeo(new THREE.BoxGeometry(0.04*R,0.04*R,sw),C_WOOD,gx,ry+h*0.5+0.01*R,rz+hw*0.5,sl);
+      pushGeo(new THREE.BoxGeometry(0.03*R,0.03*R,ghw*1.15),C_WOOD,rx+s*(ghl+0.01*R),ry+h*0.42,rz);
+      pushTube([[gx,ry+h-0.01*R,rz],[gx+s*0.03*R,ry+h+0.08*R,rz],[gx+s*0.01*R,ry+h+0.17*R,rz]],f=>(0.024-0.016*f)*R,4,C_WOOD,3,true);
     }
+    pushGeo(new THREE.BoxGeometry(len+0.04*R,0.045*R,0.045*R),C_WOOD,rx,ry+h+0.01*R,rz);
   };
-  addRoof(vx-0.12*R,0.58*R,vz,0.82*R,0.86*R,0.46*R,C_ROOF);
-  addRoof(vx+0.40*R,0.52*R,vz,0.50*R,0.76*R,0.38*R,C_ROOF_D);
-  addGlow(vx+0.45*R,0.48*R,vz+0.26*R,0.48*R);
+  addRoof(vx-0.14*R,0.48*R,vz,0.78*R,0.90*R,0.52*R,C_ROOF);
+  addRoof(vx+0.34*R,0.44*R,vz,0.44*R,0.80*R,0.44*R,C_ROOF);
+  /* โคมไฟใต้ชายคามุขหน้าฝั่งขวา */
+  pushGeo(new THREE.ConeGeometry(0.06*R,0.045*R,4),C_WOOD,vx+0.42*R,0.48*R,vz,0,Math.PI/4);
+  orbPos.push([vx+0.42*R,0.44*R,vz,0.028*R]);
+  addGlow(vx+0.42*R,0.44*R,vz,0.48*R);
 
   /* 4. บันไดอิฐแดงพญานาค 11 ขั้น (แนบเนินเขาจริง เว้นพื้นที่ด้านล่างรอวัดจอมแจ้ง) */
   const steps=11,stepD=0.22*R,stairW=0.58*R,startZ=0.84*R;
