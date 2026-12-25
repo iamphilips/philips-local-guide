@@ -5,7 +5,7 @@ Object.defineProperties(__csShared,{"glowMat":{get:()=>glowMat},"cityGlow":{get:
 yield;
 /* แสงฟุ้ง คิวกิจกรรม และการเฟดตามฉาก */
 let worldMode=null,worldMinute=600,draining=[],drainTarget=0,spawnDelay=0;
-const glowGeo=new __csShared.THREE.PlaneGeometry(1,1),glowMat=new __csShared.THREE.ShaderMaterial({transparent:true,depthWrite:false,uniforms:{fade:{value:0}},vertexShader:`varying vec2 v;void main(){v=uv;vec4 p=vec4(0.,0.,0.,1.);float r=1.;#ifdef USE_INSTANCING\np=instanceMatrix*p;r=length(instanceMatrix[0].xyz);#endif\nvec4 c=modelViewMatrix*p;c.xy+=position.xy*r*length(modelMatrix[0].xyz);gl_Position=projectionMatrix*c;}`,fragmentShader:`uniform float fade;varying vec2 v;void main(){float d=length(v-.5)*2.;float a=(.32*pow(max(0.,1.-d),2.)+.55*(1.-smoothstep(.06,.23,d)))*(1.-smoothstep(.65,1.,d));gl_FragColor=vec4(1.,.73,.38,a*fade);}`});
+const glowGeo=new __csShared.THREE.PlaneGeometry(1,1),glowMat=new __csShared.THREE.ShaderMaterial({transparent:true,depthWrite:false,uniforms:{fade:{value:0}},vertexShader:`varying vec2 v;void main(){v=uv;vec4 p=vec4(0.,0.,0.,1.);float r=1.;\n#ifdef USE_INSTANCING\np=instanceMatrix*p;r=length(instanceMatrix[0].xyz);\n#endif\nvec4 c=modelViewMatrix*p;c.xy+=position.xy*r*length(modelMatrix[0].xyz);gl_Position=projectionMatrix*c;}`,fragmentShader:`uniform float fade;varying vec2 v;void main(){float d=length(v-.5)*2.;float a=(.32*pow(max(0.,1.-d),2.)+.55*(1.-smoothstep(.06,.23,d)))*(1.-smoothstep(.65,1.,d));gl_FragColor=vec4(1.,.73,.38,a*fade);}`});
 const cityGlow=new __csShared.THREE.InstancedMesh(glowGeo,glowMat,320),glowDummy=new __csShared.THREE.Object3D;
 cityGlow.count=0;
 cityGlow.visible=false;
