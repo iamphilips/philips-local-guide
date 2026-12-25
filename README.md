@@ -116,6 +116,7 @@ The project remains in beta testing. Actual performance depends on the device an
 | `กิจกรรมยามค่ำคืน.js` | พลุและโคมลอย / Fireworks and lanterns |
 | `กองไฟ.js` | กองไฟและกิจกรรมรอบกองไฟ / Campfires |
 | `กิจกรรมในแผนที่.js` | คิวกิจกรรมและการเปลี่ยนฉาก / World activity management |
+| `ก้อนเมฆ.js` | เมฆบางตามมุมกล้อง จำลอง 15 Hz / Angle-gated clouds, 15 Hz simulation |
 | `ระบบโหลดแลนด์มาร์ก.js` | โหลดโมเดลสถานที่ / Landmark loader |
 
 ---
