@@ -1,4 +1,4 @@
-# Philips Local Guide
+# Philips Local Guide · ฟิลลิปส์ ไกด์ท้องถิ่น
 
 **เชียงแสน · เชียงราย | Chiang Saen · Chiang Rai, Thailand**
 
@@ -6,31 +6,121 @@
 
 ## ภาษาไทย
 
-ฟิลลิปส์ ไกด์ท้องถิ่น เป็นโครงการแผนที่สามมิติแบบโต้ตอบในสไตล์ Low-Poly ที่ชวนสำรวจเมืองเชียงแสน จังหวัดเชียงราย ผ่านภูมิประเทศ แม่น้ำโขง สถานที่สำคัญ และวิถีชีวิตของผู้ฅนในท้องถิ่น
+ฟิลลิปส์ ไกด์ท้องถิ่น เป็นแผนที่สามมิติแบบ Low-Poly ที่ชวนสำรวจเชียงแสน ผ่านภูมิประเทศ แม่น้ำโขง สถานที่สำคัญ และกิจกรรมของผู้ฅนในท้องถิ่น
 
-Repository นี้ใช้จัดเก็บโมเดลสามมิติและทรัพยากรของแผนที่ เพื่อให้สามารถพัฒนาและเพิ่มเติมสถานที่ได้อย่างเป็นระบบ โดยมีเป้าหมายให้แผนที่ใช้งานง่าย เคลื่อนไหวอย่างเป็นธรรมชาติ และประหยัดทรัพยากรของอุปกรณ์
+### 1. ระบบทำงานอย่างไร
 
-### โครงสร้างปัจจุบัน
+- **Blogger:** หน้าแผนที่หลัก กล้อง การควบคุม เมนู ภาษา และธีม
+- **GitHub:** จัดเก็บโมเดลแลนด์มาร์ก ออฟเจ็กต์ ภูมิประเทศ และกิจกรรมสามมิติ
+- **Google Sheets:** ทะเบียนสถานที่ พิกัด ชื่อไทย–อังกฤษ และข้อมูลรีวิวที่ได้รับอนุญาตให้จัดเก็บ
+- **Google Apps Script:** เชื่อมข้อมูลกับหน้าแผนที่และจัดการการอัปเดตตามกำหนด
 
-- `landmarks/` — โมเดลสามมิติของสถานที่สำคัญ
-- `landmarks/อนุสาวรีย์ช้างงู.js` — โมเดลอนุสาวรีย์ช้างงูเดิม
+### 2. โครงสร้างไฟล์
 
-โครงการอยู่ระหว่างการพัฒนาและทดสอบเบต้า โดยมี Blogger เป็นหน้าบ้าน, GitHub สำหรับจัดเก็บโมเดล, Google Sheets สำหรับข้อมูลสถานที่ และ Google Apps Script สำหรับเชื่อมโยงข้อมูล ระบบเชื่อมต่อและรีวิวยังอยู่ระหว่างพัฒนา
+- [landmarks/](landmarks/) — โมเดลสถานที่สำคัญและทะเบียน `registry.json`
+- [objects/](objects/) — โค้ดออฟเจ็กต์และองค์ประกอบของแผนที่ แยกเป็นชื่อภาษาไทยตามประเภท
+
+โมเดลที่มีอยู่: อนุสาวรีย์ช้างงู, วัดพระธาตุจอมกิตติ และวัดจอมแจ้ง
+
+### 3. การเพิ่มแลนด์มาร์ก
+
+1. เพิ่มโมเดลใน `landmarks/` และตรวจพิกัดกับทะเบียนสถานที่
+2. เชื่อมโมเดลกับระบบโหลดแลนด์มาร์กตามรูปแบบที่มีอยู่
+3. เพิ่ม Geographic ID, ชื่อไทย, ชื่ออังกฤษ และ Google Place ID ในชีตเดิม
+4. หากยังไม่ทราบ Google Place ID ให้เรียก `findPlaceId` แล้วตรวจสอบผลก่อนกรอก
+5. เรียก `updateNewLandmarks` ใน Apps Script เพื่ออัปเดตข้อมูลใหม่ตามสิทธิ์และโควตาที่ตั้งไว้
+6. ตรวจสอบตำแหน่งโมเดลและการแสดงข้อมูลบนแผนที่จริง
+
+### 4. การดูแลออฟเจ็กต์
+
+แก้ที่ไฟล์ชื่อภาษาไทยตามประเภท ไม่จำเป็นต้องแก้โค้ด Blogger ทั้งหน้าเมื่อปรับออฟเจ็กต์
+
+**หมายเหตุ:** ไฟล์ชื่อภาษาอังกฤษใน `objects/` เป็นตัวเชื่อมขนาดเล็กสำหรับ URL เดิมและแคช CDN เช่น `index.js` ไม่ใช่โค้ดโมเดลที่ซ้ำกัน ควรเก็บไว้เพื่อไม่ให้หน้าแผนที่เดิมโหลดผิดพลาด
+
+### 5. แนวทางพัฒนา
+
+- รักษาสไตล์ Low-Poly ภาพรวม และตำแหน่งแลนด์มาร์กเดิม
+- ลดภาระการเรนเดอร์ โดยใช้ระบบควบคุมเฟรมเรทเดิมที่มีเป้าหมายสูงสุด 25 FPS
+- รองรับคอมพิวเตอร์ แท็บเล็ต และมือถือ
+- ไม่เก็บ API Key ใน GitHub หรือโค้ดสาธารณะ
+- ใช้ข้อมูลและรีวิวภายใต้สิทธิ์และข้อกำหนดของผู้ให้บริการ
+
+โครงการยังอยู่ในช่วงทดสอบเบต้า การทำงานจริงขึ้นอยู่กับอุปกรณ์และการเชื่อมต่อของผู้ใช้งาน
+
+---
 
 ## English
 
-Philips Local Guide is an interactive low-poly 3D map project inviting visitors to explore Chiang Saen, Chiang Rai, Thailand, through its landscapes, the Mekong River, cultural landmarks, and local life.
+Philips Local Guide is an interactive low-poly 3D map of Chiang Saen, featuring local landscapes, the Mekong River, cultural landmarks and everyday activities.
 
-This repository hosts 3D landmark models and is intended to support the map's assets as the project grows. The goal is to create an accessible, naturally animated experience while keeping resource usage low.
+### 1. How the system works
 
-### Current structure
+- **Blogger:** Main map, camera, controls, menus, languages and themes.
+- **GitHub:** 3D landmark models, map objects, terrain and activities.
+- **Google Sheets:** Place registry, coordinates, Thai and English names, and review data permitted to be stored.
+- **Google Apps Script:** Data integration and scheduled updates.
 
-- `landmarks/` — 3D landmark models
-- `landmarks/อนุสาวรีย์ช้างงู.js` — Existing Chang Ngu Monument model
+### 2. Repository structure
 
-The project is in beta development. Its architecture uses Blogger for the frontend, GitHub for models, Google Sheets for place data, and Google Apps Script for data integration. Integration and review features are still under development.
+- [landmarks/](landmarks/) — Landmark models and `registry.json`.
+- [objects/](objects/) — Map components organized by category with Thai filenames.
+
+Existing models: Chang Ngu Monument, Wat Phra That Chom Kitti and Wat Chom Chaeng.
+
+### 3. Adding a landmark
+
+1. Add the model under `landmarks/` and verify its coordinates.
+2. Connect it through the existing landmark-loading system.
+3. Add its Geographic ID, Thai name, English name and Google Place ID to the existing spreadsheet.
+4. If the Place ID is unknown, run `findPlaceId` and verify the result before entering it.
+5. Run `updateNewLandmarks` in Apps Script to update new data within the configured permissions and quotas.
+6. Check the model position and information on the live map.
+
+### 4. Maintaining objects
+
+Edit the corresponding Thai-named source file when updating an object instead of rewriting the entire Blogger page.
+
+**Compatibility:** English filenames under `objects/`, including `index.js`, are small forwarding modules retained for existing URLs and CDN caches. They do not duplicate model implementations.
+
+### 5. Development guidelines
+
+- Preserve the existing low-poly style and landmark positions.
+- Keep rendering lightweight with the existing adaptive frame-rate target of up to 25 FPS.
+- Support desktop, tablet and mobile.
+- Keep API keys out of GitHub and public source code.
+- Follow applicable data and review provider requirements.
+
+The project remains in beta testing. Actual performance depends on the device and connection.
 
 ---
+
+## รายการไฟล์ · Object files
+
+| ไฟล์หลัก / Source file | หน้าที่ / Purpose |
+| --- | --- |
+| `ตัวเชื่อมหลัก.js` | เชื่อมโมดูลทั้งหมด / Module entry point |
+| `พิกัดภูมิศาสตร์.js` | พิกัดและโครงข่าย / Geographic coordinates and networks |
+| `ข้อมูลแผนที่.js` | ข้อมูลแผนที่ / Map data |
+| `ภูมิประเทศ.js` | พื้นดินและตลิ่ง / Terrain and banks |
+| `ต้นไม้และพืชพรรณ.js` | ต้นไม้ พุ่มไม้ ก้อนหิน / Vegetation and rocks |
+| `แม่น้ำ.js` | แม่น้ำและผิวน้ำ / Rivers and water |
+| `ถนน.js` | ถนนและวงเวียน / Roads and roundabouts |
+| `โครงข่ายถนน.js` | การคำนวณโครงข่าย / Road network cache |
+| `สะพาน.js` | สะพานและทางเชื่อม / Bridges and connections |
+| `พื้นที่เกษตรกรรม.js` | แปลงเกษตร / Agricultural fields |
+| `อาคารและบ่อน้ำ.js` | อาคารและแหล่งน้ำ / Buildings and ponds |
+| `เรือและท่าเรือ.js` | โมเดลเรือและท่าเรือ / Boats and piers |
+| `เรือข้ามฟาก.js` | การเดินเรือข้ามฟาก / Ferry activities |
+| `เรือบรรทุกสินค้า.js` | การเดินเรือสินค้า / Cargo ships |
+| `เครื่องร่อน.js` | เครื่องร่อนและเส้นทางบิน / Gliders and flight paths |
+| `กิจกรรมยามค่ำคืน.js` | พลุและโคมลอย / Fireworks and lanterns |
+| `กองไฟ.js` | กองไฟและกิจกรรมรอบกองไฟ / Campfires |
+| `กิจกรรมในแผนที่.js` | คิวกิจกรรมและการเปลี่ยนฉาก / World activity management |
+| `ระบบโหลดแลนด์มาร์ก.js` | โหลดโมเดลสถานที่ / Landmark loader |
+
+---
+
+ข้อมูลแผนที่ / Map data: © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright)
 
 © ฟิลลิปส์ ไกด์ท้องถิ่น · Philips Local Guide
 

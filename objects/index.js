@@ -1,19 +1,2 @@
-export {open as map_data} from "./map-data.js";
-/* จุดเชื่อมออฟเจ็กต์ทั้งหมดของแผนที่เดิม */
-export {open as base_geography} from "./base-geography.js";
-export {open as terrain} from "./terrain.js";
-export {open as river} from "./river.js";
-export {open as vegetation} from "./vegetation.js";
-export {open as road_cache} from "./road-cache.js";
-export {open as roads} from "./roads.js";
-export {open as bridges} from "./bridges.js";
-export {open as landmark_loader} from "./landmark-loader.js";
-export {open as farms} from "./farms.js";
-export {open as buildings_ponds} from "./buildings-ponds.js";
-export {open as boats_piers} from "./boats-piers.js";
-export {open as world_activities} from "./world-activities.js";
-export {open as cargo_ships} from "./cargo-ships.js";
-export {open as ferries} from "./ferries.js";
-export {open as gliders} from "./gliders.js";
-export {open as night_effects} from "./night-effects.js";
-export {open as campfires} from "./campfires.js";
+/* ตัวเชื่อมชื่อเดิมสำหรับ Blogger และแคช CDN */
+export * from "./ตัวเชื่อมหลัก.js";
