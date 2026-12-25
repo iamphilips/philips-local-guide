@@ -35,7 +35,7 @@
 
 แก้ที่ไฟล์ชื่อภาษาไทยตามประเภท ไม่จำเป็นต้องแก้โค้ด Blogger ทั้งหน้าเมื่อปรับออฟเจ็กต์
 
-**หมายเหตุ:** ไฟล์ชื่อภาษาอังกฤษใน `objects/` เป็นตัวเชื่อมขนาดเล็กสำหรับ URL เดิมและแคช CDN เช่น `index.js` ไม่ใช่โค้ดโมเดลที่ซ้ำกัน ควรเก็บไว้เพื่อไม่ให้หน้าแผนที่เดิมโหลดผิดพลาด
+**การเชื่อมต่อ:** ใช้ไฟล์ [ตัวเชื่อมหลัก.js](objects/ตัวเชื่อมหลัก.js) ผ่าน jsDelivr จากหน้า Blogger โดยตรง ไฟล์ใน `objects/` ใช้ชื่อภาษาไทยทั้งหมด ให้ใช้ไฟล์ Blogger ที่เตรียมเส้นทางใหม่นี้ก่อนเผยแพร่
 
 ### 5. แนวทางพัฒนา
 
@@ -80,7 +80,7 @@ Existing models: Chang Ngu Monument, Wat Phra That Chom Kitti and Wat Chom Chaen
 
 Edit the corresponding Thai-named source file when updating an object instead of rewriting the entire Blogger page.
 
-**Compatibility:** English filenames under `objects/`, including `index.js`, are small forwarding modules retained for existing URLs and CDN caches. They do not duplicate model implementations.
+**Integration:** Blogger imports [ตัวเชื่อมหลัก.js](objects/ตัวเชื่อมหลัก.js) through jsDelivr. All files in `objects/` use Thai filenames. Use the prepared Blogger file with the updated entry URL before publishing.
 
 ### 5. Development guidelines
 
