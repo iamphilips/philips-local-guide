@@ -18,7 +18,9 @@
 ### 2. โครงสร้างไฟล์
 
 - [landmarks/](landmarks/) — โมเดลสถานที่สำคัญและทะเบียน `registry.json`
-- [objects/](objects/) — โค้ดออฟเจ็กต์และองค์ประกอบของแผนที่ แยกเป็นชื่อภาษาไทยตามประเภท
+- [objects/](objects/) — ออฟเจ็กต์ ภูมิประเทศ แม่น้ำ ถนน ต้นไม้ และกิจกรรม แยกตามประเภท
+- [core/](core/) — ระบบควบคุมร่วม เช่น แสง เขตควบคุมพื้นที่ และตัวเชื่อมหลัก
+- [loading/](loading/) — หน้าจอโหลดและผังเมืองแบบนิ่ง
 
 โมเดลที่มีอยู่: อนุสาวรีย์ช้างงู, วัดพระธาตุจอมกิตติ และวัดจอมแจ้ง
 
@@ -35,9 +37,17 @@
 
 แก้ที่ไฟล์ชื่อภาษาไทยตามประเภท ไม่จำเป็นต้องแก้โค้ด Blogger ทั้งหน้าเมื่อปรับออฟเจ็กต์
 
-**การเชื่อมต่อ:** ใช้ไฟล์ [ตัวเชื่อมหลัก.js](objects/ตัวเชื่อมหลัก.js) ผ่าน jsDelivr จากหน้า Blogger โดยตรง ไฟล์ใน `objects/` ใช้ชื่อภาษาไทยทั้งหมด ให้ใช้ไฟล์ Blogger ที่เตรียมเส้นทางใหม่นี้ก่อนเผยแพร่
+**การเชื่อมต่อ:** หน้า Blogger เรียก [core/ตัวเชื่อมหลัก.js](core/ตัวเชื่อมหลัก.js) ผ่าน jsDelivr การแก้ไฟล์บน GitHub อาจใช้เวลารอแคช CDN และเบราว์เซอร์อัปเดต ไม่ต้องแก้ Blogger หากเส้นทางไฟล์และ API เดิมไม่เปลี่ยน
 
-### 5. แนวทางพัฒนา
+### 5. ภูมิประเทศและหน้าจอโหลด
+
+- แม่น้ำคำต่อออกนอกแผนที่และเชื่อมแม่น้ำโขง โดยป้องกันเส้นทางวกกลับ
+- ตลิ่งเกลี่ยระดับเฉพาะแนวริมแม่น้ำ ต้นไม้ตรวจระดับพื้นผิวจริงก่อนวาง
+- ภูเขาและแนวป่าระยะไกลเป็นฉากประกอบแบบ Low-Poly ใช้เมชเดิมและหมอกของฉาก ไม่ใช่ข้อมูลความสูงจริงนอกพื้นที่แผนที่
+- หน้าจอโหลดใช้ผังเมืองนิ่ง แสงเขียวมะนาว คำนวณ 15 Hz พร้อม Interpolation แสดงผลสูงสุด 25 FPS และลดลงตามอุปกรณ์ วนจนแผนที่พร้อมแล้วคืนทรัพยากร GPU
+- ระบบแสงใช้ Shared Glow Texture, InstancedMesh และ PointLight Pool ร่วมกัน ไม่เพิ่มฟิลเตอร์หรือ Render Loop สำหรับงานเหล่านี้
+
+### 6. แนวทางพัฒนา
 
 - รักษาสไตล์ Low-Poly ภาพรวม และตำแหน่งแลนด์มาร์กเดิม
 - ลดภาระการเรนเดอร์ โดยใช้ระบบควบคุมเฟรมเรทเดิมที่มีเป้าหมายสูงสุด 25 FPS
@@ -63,7 +73,9 @@ Philips Local Guide is an interactive low-poly 3D map of Chiang Saen, featuring 
 ### 2. Repository structure
 
 - [landmarks/](landmarks/) — Landmark models and `registry.json`.
-- [objects/](objects/) — Map components organized by category with Thai filenames.
+- [objects/](objects/) — Map objects, terrain, rivers, roads, vegetation and activities.
+- [core/](core/) — Shared controllers for lighting, exclusion zones and module integration.
+- [loading/](loading/) — Loading screen and static city map.
 
 Existing models: Chang Ngu Monument, Wat Phra That Chom Kitti and Wat Chom Chaeng.
 
@@ -80,9 +92,17 @@ Existing models: Chang Ngu Monument, Wat Phra That Chom Kitti and Wat Chom Chaen
 
 Edit the corresponding Thai-named source file when updating an object instead of rewriting the entire Blogger page.
 
-**Integration:** Blogger imports [ตัวเชื่อมหลัก.js](objects/ตัวเชื่อมหลัก.js) through jsDelivr. All files in `objects/` use Thai filenames. Use the prepared Blogger file with the updated entry URL before publishing.
+**Integration:** Blogger imports [core/ตัวเชื่อมหลัก.js](core/ตัวเชื่อมหลัก.js) through jsDelivr. Changes may take time to appear because of CDN and browser caching. No Blogger edit is needed when the existing paths and API are unchanged.
 
-### 5. Development guidelines
+### 5. Terrain and loading screen
+
+- The Kham River extends beyond the map and connects to the Mekong without looping back.
+- Riverbanks are graded locally; vegetation checks the actual terrain surface before placement.
+- Distant low-poly hills and forest are decorative scenery using shared meshes and scene fog, not surveyed elevation data beyond the map.
+- The loader uses a static city layout and lime-green light, with 15 Hz simulation, interpolation and adaptive rendering up to 25 FPS. It loops until the map is ready, then releases GPU resources.
+- Lighting shares glow textures, instanced meshes and a point-light pool. No additional filters or render loops are used for these changes.
+
+### 6. Development guidelines
 
 - Preserve the existing low-poly style and landmark positions.
 - Keep rendering lightweight with the existing adaptive frame-rate target of up to 25 FPS.
@@ -102,6 +122,7 @@ The project remains in beta testing. Actual performance depends on the device an
 | `พิกัดภูมิศาสตร์.js` | พิกัดและโครงข่าย / Geographic coordinates and networks |
 | `ข้อมูลแผนที่.js` | ข้อมูลแผนที่ / Map data |
 | `ภูมิประเทศ.js` | พื้นดินและตลิ่ง / Terrain and banks |
+| `ภูเขาและป่าระยะไกล.js` | ฉากภูเขาและแนวป่า / Distant hills and forest |
 | `ต้นไม้และพืชพรรณ.js` | ต้นไม้ พุ่มไม้ ก้อนหิน / Vegetation and rocks |
 | `แม่น้ำ.js` | แม่น้ำและผิวน้ำ / Rivers and water |
 | `ถนน.js` | ถนนและวงเวียน / Roads and roundabouts |
@@ -118,6 +139,9 @@ The project remains in beta testing. Actual performance depends on the device an
 | `กิจกรรมในแผนที่.js` | คิวกิจกรรมและการเปลี่ยนฉาก / World activity management |
 | `ก้อนเมฆ.js` | เมฆบางตามมุมกล้อง จำลอง 15 Hz / Angle-gated clouds, 15 Hz simulation |
 | `ระบบโหลดแลนด์มาร์ก.js` | โหลดโมเดลสถานที่ / Landmark loader |
+| `core/ระบบแสง.js` | ระบบแสงส่วนกลาง / Shared lighting |
+| `core/เขตควบคุมพื้นที่.js` | เขตเว้นพื้นที่ / Exclusion zones |
+| `loading/หน้าจอโหลด.js` | หน้าจอโหลดและผังเมืองนิ่ง / Loader and static city map |
 
 ---
 
@@ -126,3 +150,4 @@ The project remains in beta testing. Actual performance depends on the device an
 © ฟิลลิปส์ ไกด์ท้องถิ่น · Philips Local Guide
 
 [www.iamphilips.com](https://www.iamphilips.com/)
+
