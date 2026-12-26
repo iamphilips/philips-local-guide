@@ -1,0 +1,19 @@
+export {open as map_data} from "../objects/ข้อมูลแผนที่.js";
+/* จุดเชื่อมออฟเจ็กต์ทั้งหมดของแผนที่เดิม */
+export {open as base_geography} from "../objects/พิกัดภูมิศาสตร์.js";
+export {open as terrain} from "../objects/ภูมิประเทศ.js";
+export {open as river} from "../objects/แม่น้ำ.js";
+export {open as vegetation} from "../objects/ต้นไม้และพืชพรรณ.js";
+export {open as road_cache} from "../objects/โครงข่ายถนน.js";
+export {open as roads} from "../objects/ถนน.js";
+export {open as bridges} from "../objects/สะพาน.js";
+export {open as landmark_loader} from "./ระบบโหลดแลนด์มาร์ก.js";
+export {open as farms} from "../objects/พื้นที่เกษตรกรรม.js";
+export {open as buildings_ponds} from "../objects/อาคารและบ่อน้ำ.js";
+export {open as boats_piers} from "../objects/เรือและท่าเรือ.js";
+export {open as world_activities} from "./กิจกรรมในแผนที่.js";
+export {open as cargo_ships} from "../objects/เรือบรรทุกสินค้า.js";
+export {open as ferries} from "../objects/เรือข้ามฟาก.js";
+export {open as gliders} from "../objects/เครื่องร่อน.js";
+export {open as night_effects} from "../objects/กิจกรรมยามค่ำคืน.js";
+export {open as campfires} from "../objects/กองไฟ.js";
