@@ -1,7 +1,7 @@
 /*! หน้าจอโหลดแบตเตอรี่นีออน 4 ช่องสำหรับแผนที่เชียงแสน (ลีนพิเศษ ไม่ใช้ Canvas/rAF ลูป) */
 (()=>{if(window.PhilipsLiquidLoader)return;
 /* สไตล์หลักธีมมืด เต็มจอ แนวนอนบนแท็บเล็ต/คอม และแนวตั้งบนมือถือ */
-const CSS=`[data-philips-loader]{--c:#ff3b5c;--g:rgba(255,59,92,.46);--bg:rgba(255,59,92,.1);position:fixed;inset:0;width:100vw;height:100dvh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:clamp(22px,4vh,36px);padding:24px;box-sizing:border-box;background:#0f0f0f;overflow:hidden;z-index:2147483647;font-family:'philipsfont',system-ui,-apple-system,sans-serif;transition:opacity .45s cubic-bezier(.22,1,.36,1),transform .45s cubic-bezier(.22,1,.36,1);will-change:opacity,transform}
+const CSS=`[data-philips-loader]{--c:#ff3b5c;--g:rgba(255,59,92,.46);--bg:rgba(255,59,92,.1);position:fixed;inset:0;width:100vw;height:100dvh;display:flex;align-items:center;justify-content:center;padding:24px;box-sizing:border-box;background:#0f0f0f;overflow:hidden;z-index:2147483647;font-family:'philipsfont',system-ui,-apple-system,sans-serif;transition:opacity .45s cubic-bezier(.22,1,.36,1),transform .45s cubic-bezier(.22,1,.36,1);will-change:opacity,transform}
 [data-philips-loader][data-step="2"]{--c:#ff8c1a;--g:rgba(255,140,26,.46);--bg:rgba(255,140,26,.1)}
 [data-philips-loader][data-step="3"]{--c:#ffe600;--g:rgba(255,230,0,.44);--bg:rgba(255,230,0,.1)}
 [data-philips-loader][data-step="4"]{--c:#2dff7a;--g:rgba(45,255,122,.48);--bg:rgba(45,255,122,.11)}
@@ -15,11 +15,13 @@ const CSS=`[data-philips-loader]{--c:#ff3b5c;--g:rgba(255,59,92,.46);--bg:rgba(2
 .pl-cell.on .pl-icon{opacity:1;transform:translate3d(0,0,0) scale(1)}
 [data-philips-loader][data-step="4"].pl-hold .pl-body{animation:plPulse 1.6s ease-in-out infinite}
 @keyframes plPulse{0%,100%{box-shadow:0 0 18px var(--g),inset 0 0 12px var(--bg)}50%{box-shadow:0 0 28px var(--g),inset 0 0 18px var(--bg)}}
-.pl-msg-wrap{width:min(90vw,540px);text-align:center;min-height:3.6em}
-.pl-msg{font-size:clamp(15px,2.1vw,19px);font-weight:600;line-height:1.45;color:var(--c);text-shadow:0 0 12px var(--g);transition:color .38s ease,text-shadow .38s ease}
-.pl-msg .load-en{display:block;margin-top:4px;font-size:clamp(12px,1.5vw,14px);font-weight:400;color:#b8c0bc;text-shadow:none;letter-spacing:.02em}
+/* ล็อกข้อความโหลดไว้กึ่งกลางล่างสุดตำแหน่งเดียวกับ #initial-load เดิม */
+.pl-msg-wrap{position:fixed;bottom:max(7%,calc(env(safe-area-inset-bottom,0px) + 16px));left:0;right:0;width:100%;padding:0 24px;box-sizing:border-box;text-align:center;pointer-events:none}
+.pl-msg{font-size:1rem;font-weight:500;line-height:1.6;letter-spacing:.02em;white-space:normal;overflow-wrap:anywhere;color:var(--c);text-shadow:0 0 12px var(--g);transition:color .38s ease,text-shadow .38s ease}
+.pl-msg .load-en{display:block;margin-top:4px;font-size:.875rem;font-weight:400;line-height:1.5;letter-spacing:.045em;color:#b8c0bc;text-shadow:none}
+@media(max-width:480px){.pl-msg-wrap{padding:0 16px}}
 /* มือถือแนวตั้ง: เรียงแบตเตอรี่แนวตั้งจากล่างขึ้นบนเหมือนชาร์จไฟจริง */
-@media(max-width:767px)and (orientation:portrait){.pl-bat{flex-direction:column-reverse}.pl-body{grid-template-columns:1fr;grid-template-rows:repeat(4,1fr);display:flex;flex-direction:column-reverse;gap:9px;padding:10px;border-radius:20px}.pl-cap{width:54px;height:12px;margin-left:0;margin-bottom:-2.5px;border:2.5px solid var(--c);border-bottom:none;border-radius:9px 9px 0 0;box-shadow:0 -4px 14px var(--g)}.pl-cell{width:min(42vw,146px);height:clamp(68px,11.5dvh,104px);border-radius:12px}.pl-icon{width:76%;height:86%}}
+@media(max-width:767px)and (orientation:portrait){.pl-bat{flex-direction:column-reverse;transform:translateY(-3vh)}.pl-body{grid-template-columns:1fr;grid-template-rows:repeat(4,1fr);display:flex;flex-direction:column-reverse;gap:9px;padding:10px;border-radius:20px}.pl-cap{width:54px;height:12px;margin-left:0;margin-bottom:-2.5px;border:2.5px solid var(--c);border-bottom:none;border-radius:9px 9px 0 0;box-shadow:0 -4px 14px var(--g)}.pl-cell{width:min(42vw,146px);height:clamp(68px,11.5dvh,104px);border-radius:12px}.pl-icon{width:76%;height:86%}}
 @media(prefers-reduced-motion:reduce){.pl-icon{transform:none;transition:opacity .25s ease}[data-philips-loader][data-step="4"].pl-hold .pl-body{animation:none}}`;
 
 /* ไอคอน SVG สไตล์ Low-Poly เบาพิเศษ 4 ช่อง: เรือข้ามฟาก, กองไฟ, เนสซี่ (ไม่มีวิปครีม), ยาน UFO */
