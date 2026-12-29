@@ -55,6 +55,34 @@
 - ไม่เก็บ API Key ใน GitHub หรือโค้ดสาธารณะ
 - ใช้ข้อมูลและรีวิวภายใต้สิทธิ์และข้อกำหนดของผู้ให้บริการ
 
+### 7. ระบบผู้ฅนและภาษาส่วนกลาง
+
+**ทุกกิจกรรมใหม่ต้องเรียกใช้ผู้ฅนจากส่วนกลางเท่านั้น ห้ามสร้างโมเดลฅนเองหรือคัดลอกโค้ดสร้างฅนจากกิจกรรมอื่น** ถ้าขาดท่าทาง บทบาท หรือวิธีสนทนา ให้เพิ่มความสามารถที่ส่วนกลางก่อน แล้วจึงเชื่อมกิจกรรม
+
+เรือและท่าเรือ ตลาด กองไฟ เครื่องร่อนและร่มบินใช้โมดูลกลางทั้งสองผ่านการนำเข้าแบบ ES Modules ในสาขานี้ การเผยแพร่บน Blogger ต้องตรวจสอบรหัสคอมมิตที่อ้างอิงแยกต่างหาก
+
+| ส่วนรับผิดชอบ | ขอบเขต |
+| --- | --- |
+| `core/ระบบผู้คน.js` | ใช้ผู้โดยสารเรือเป็นต้นแบบ Low-poly ร่วม ดูแลสรีระ ท่าทาง การเดิน การถือของ การซื้อขาย การกิน การจองและคืนทรัพยากร |
+| `core/ระบบภาษา.js` | ใช้กลไกสนทนาเดิมของกองไฟร่วมกัน จัดคิวพูด ฟัง และจบบทสนทนา แยกจากปุ่มสลับภาษาไทย–อังกฤษของหน้าเว็บ |
+| ไฟล์กิจกรรม | ระบุบทบาท ตำแหน่ง จุดยึด เส้นทาง เวลา และข้อจำกัด เช่น นักบินต้องจับสายบังคับ แม่ค้าต้องวางตะกร้าที่หัวเรือก่อนนั่ง |
+
+สร้างพูลด้วย `humans()` ครั้งเดียว สร้างสถานะด้วย `agent()` เปิดใช้งานด้วย `activate()` แล้วเรียก `think()` จากลูปเดิม ส่งท่านั่งและการยกมือแยกกันผ่าน `put()` เมื่อจบกิจกรรมให้ยกเลิกการจอง จบบทสนทนา และคืนตัวละครกับสิ่งของเข้า Pool
+
+#### Adaptive Human Intelligence
+
+| ตำแหน่ง | อัตราตัดสินใจเป้าหมาย | ช่วงห่าง | งานที่ทำ |
+| --- | ---: | ---: | --- |
+| ใกล้ | 10 Hz | 100 ms | ตอบสนองต่อผู้ฅนและสิ่งรอบตัว |
+| กลาง | 5 Hz | 200 ms | ตรวจเป้าหมายและปฏิสัมพันธ์ที่ยังดำเนินอยู่ |
+| ไกล | 2 Hz | 500 ms | ติดตามเฉพาะพฤติกรรมสำคัญ |
+| นอกกล้อง | 0.5 Hz | 2,000 ms | ตรวจสถานะจำเป็นและการหมดอายุของการจอง |
+
+- ใช้เวลาจำลองจากลูปเดิม แยกการตัดสินใจจาก FPS และการเคลื่อนที่ กระจายเวลาครบรอบตามรหัสตัวละคร จำกัดงานชดเชยเมื่อเฟรมช้า และอย่าเรียกทุกฅนพร้อมกันเมื่อเปลี่ยนระยะ
+- เหตุการณ์สำคัญ เช่น เรือออก คู่สนทนาหาย หรือสินค้าถูกส่งมอบ ต้องเปลี่ยนสถานะทันทีแม้อยู่นอกกล้อง ห้ามรอรอบ 2 วินาที
+- ใช้ **InstancedMesh + LOD + Frustum Culling ร่วมกัน** แบ่งกลุ่มตามพื้นที่และทรัพยากรที่ใช้ร่วมกัน เลือกระยะรายฅนหรือกลุ่มย่อย ใช้ Hysteresis กันการสลับระดับถี่ และ Temporal Smoothing ให้ท่าต่อเนื่อง พักการวาดและอัปเดตท่าที่มองไม่เห็น
+- ก่อนรวมงาน ให้ทดสอบการเปลี่ยนระยะและการกลับเข้ากล้อง ตรวจอัตราตัดสินใจที่ 15 และ 25 FPS แล้วเปรียบเทียบเวลาต่อเฟรม จำนวน Draw Calls และ Triangles ด้วยฉากและจำนวนผู้ฅนเท่ากัน
+
 โครงการยังอยู่ในช่วงทดสอบเบต้า การทำงานจริงขึ้นอยู่กับอุปกรณ์และการเชื่อมต่อของผู้ใช้งาน
 
 ---
@@ -110,6 +138,18 @@ Edit the corresponding Thai-named source file when updating an object instead of
 - Keep API keys out of GitHub and public source code.
 - Follow applicable data and review provider requirements.
 
+### 7. Shared humans and dialogue
+
+**Every new activity must use the shared human system. Never create or copy a human model inside an activity.** Extend shared capabilities first. Ferries, piers, the market, campfires and pilots import the shared modules in this branch. Check the Blogger commit pin separately.
+
+- `core/ระบบผู้คน.js` owns the low-poly boat passenger model, poses, interactions, reservations and pooling. Allocate `humans()` and `agent()` once, use `activate()` on reuse, call `think()` from the existing clock and submit separate seat and hand parameters via `put()`.
+- `core/ระบบภาษา.js` owns campfire dialogue and turn-taking across activities. Keep website localization separate.
+- Activities supply roles, anchors, routes, schedules and constraints. On exit, end conversations, release reservations and return people and props to the pool.
+
+Use **InstancedMesh, spatial LOD and frustum culling together**. Apply hysteresis and temporal smoothing. Skip offscreen pose work while maintaining simulation state.
+
+Schedule decisions on the existing simulation clock independently of rendering. Target **10 Hz near, 5 Hz at medium range, 2 Hz far and 0.5 Hz offscreen**. Stagger deadlines by entity ID, bound catch-up and process safety and ownership events immediately. Verify rates at 15 and 25 FPS, camera transitions and frame costs with identical populations.
+
 The project remains in beta testing. Actual performance depends on the device and connection.
 
 ---
@@ -150,4 +190,3 @@ The project remains in beta testing. Actual performance depends on the device an
 © ฟิลลิปส์ ไกด์ท้องถิ่น · Philips Local Guide
 
 [www.iamphilips.com](https://www.iamphilips.com/)
-
