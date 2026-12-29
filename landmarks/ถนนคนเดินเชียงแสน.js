@@ -14,8 +14,8 @@ ballPitProb:1,
 visitorPoolMax:38,
 implement:!0,
 schedule:"existing_golden_night",
-/* พิกัดตัดช่วงถนน 1129 เดิมที่ผ่านการตรวจรับในซอร์สปัจจุบัน (ความยาววัดจริง ~8.9547 หน่วย / ~312.1 ม.) */
-bounds:{startLat:20.27485,startLng:100.08815,endLat:20.27765,endLng:100.08802},
+/* ขยายตามแนวเดิมของ 1129 ผ่านแยกหนองมูต โดยคงหัวตลาดและปากทางโป๊ะ */
+bounds:{startLat:20.27485,startLng:100.08815,endLat:20.27898,endLng:100.08821},
 reviewMeta:{
 name:"ถนนคนเดินเชียงแสน",
 nameEn:"Chiang Saen Walking Street",

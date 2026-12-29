@@ -256,13 +256,13 @@ const pick=(rng,arr)=>arr[Math.floor(rng()*arr.length)%arr.length];
 const forcedBudget=Number.isFinite(p.testSlotBudget)?Math.max(30,Math.min(50,Math.round(p.testSlotBudget))):null;
 const slotBudget=forcedBudget??(30+Math.floor(rngLayout()*21));
 const edgeOff=.62*rwScale;
-const nSteps=Math.max(19,Math.floor(totalLen/.45));
+const nSteps=Math.max(19,Math.floor((totalLen-.36)/.4524));
 const candidates=[];
 const rngPassage=makeRng(seed,0x4171a3cb),aisles=new Set;
 // จุดว่างกลางแถวเป็นตัวเลือก ตรวจช่องที่เดินได้จริงอีกครั้งเมื่อรู้ชนิดร้าน
-for(let j=0;j<3;j++)aisles.add(3+5*j+Math.floor(3*rngPassage()));
+for(let j=0;5*j+5<=nSteps-2;j++)aisles.add(3+5*j+Math.floor(3*rngPassage()));
 for(let i=0;i<=nSteps;i++){
-const u=.02+.96*(i/nSteps);
+const u=(.18+(totalLen-.36)*i/nSteps)/totalLen;
 const pt=sampleAt(u,new THREE.Vector3);
 const tg=tangentAt(u,new THREE.Vector3);
 const yaw=Math.atan2(tg.x,tg.z);
@@ -278,7 +278,7 @@ candidates.push({id:candidates.length,row:"center",side:i%2?1:-1,idx:i,u,s:u*tot
 }
 
 /* ช่องขึ้นโป๊ะ 2 ล็อก คำนวณจากรอยต่อจริงในแกนท่า ไม่ยึดพิกเซลหรือทิศกล้อง */
-const pitch=.96*totalLen/nSteps;
+const pitch=(totalLen-.36)/nSteps;
 const project=q=>{
  let err=Infinity,s=0;
  for(let i=1;i<fullPts.length;i++){
@@ -637,6 +637,17 @@ if(!relocated)dropStall(st);
 }
 /* คัดเฉพาะร้านค้าที่ผ่านการตรวจฟุตปรินต์จริงทั้งหมดแล้วคำนวณยอดจริงใหม่ทั้งหมด */
 const finalStalls=selectedStalls.filter(s=>!s.dropped&&s.product&&s.struct);
+/* รักษาแผงนั่งก้อมในผังที่ยาวขึ้นโดยใช้ช่องกลางเดิม ตรวจขนาดกับร้านข้างเคียงก่อนแทน */
+if(!finalStalls.some(st=>st.struct==="tarp")){
+ const zone=zoneCenters.local_produce;
+ const choices=finalStalls.filter(st=>st.row==="center"&&st.product!=="ice_cream"&&groupCounts[st.group]>1)
+  .sort((a,b)=>Math.abs(a.u-zone)-Math.abs(b.u-zone));
+ for(const st of choices){
+  const box=makeStallBox(st,"tarp");
+  if(!fitsFootprint(box,.006,st.box))continue;
+  commitStallBox(st,box);st.struct="tarp";st.group="local_produce";st.product="tarp_veg";break;
+ }
+}
 const finalIce=finalStalls.filter(s=>s.product==="ice_cream");
 const finalGroups={food:0,local_produce:0,snacks:0,drinks:0,clothing:0,community:0,toys:0};
 let finalL=0,finalR=0,finalC=0;
@@ -707,7 +718,6 @@ const WOOD_COLORS=[0xebcca8,0xf8f0dc,0xd6be95];
 const CRATE_COLORS=[0x2564eb,0xeab518,0xdc2626,0x16a34a];
 const CLOTH_COLORS=[0xe11d48,0x2563eb,0xf59e0b,0x10b981,0xf4f4f5,0x7c3aed,0xf97316,0x14b8a6];
 const WARM_BULB=0xfff4c4,LANTERN_GLOW=0xffdd88,EMBER_COL=0xff4d1a;
-const glowLocalPts=[];
 const grillPts=[];
 const vendorSpots=[];
 const shopSpots=[];
@@ -842,7 +852,6 @@ addMerchandise(st,ox,oy,oz,cs,sn,yaw,tx,ty+.013,tw,td);
 pushLocal(unitBox,ox,oy,oz,cs,sn,yaw,0,H-.03,0,.007,.06,.007,0x111827,0,0,cablePos,cableCol);
 pushLocal(unitCyl,ox,oy,oz,cs,sn,yaw,0,H-.062,0,.022,.018,.022,0x1f2937,0,0,cablePos,cableCol);
 pushLocal(unitIco,ox,oy,oz,cs,sn,yaw,0,H-.084,0,.038,.042,.038,WARM_BULB,0,0,bulbPos,bulbCol);
-glowLocalPts.push({x:ox,y:oy+.025,z:oz,r:1.12*Math.max(W,D)});
 }else if(st.struct==="umbrella"){
 /* ร่มแม่ค้าตลาดแบบดั้งเดิม 8 กลีบ เส้นผ่านศูนย์กลาง 1.28 เท่าความยาวโต๊ะ เสาตรงอยู่หลังโต๊ะไม่ทะลุแผ่นโต๊ะหรือตัวแม่ค้า */
 const ty=.16,tw=.22,td=.34,tx=faceDir*.04;
@@ -884,7 +893,6 @@ pushLocal(unitBox,ox,oy,oz,cs,sn,yaw,.5*(poleX+ribX),H+.055,0,Math.abs(ribX-pole
 pushLocal(unitBox,ox,oy,oz,cs,sn,yaw,ribX,ribY-.032,0,.006,.064,.006,0x111827,0,0,cablePos,cableCol);
 pushLocal(unitCyl,ox,oy,oz,cs,sn,yaw,ribX,ribY-.068,0,.018,.014,.018,0x1f2937,0,0,cablePos,cableCol);
 pushLocal(unitIco,ox,oy,oz,cs,sn,yaw,ribX,ribY-.088,0,.034,.038,.034,WARM_BULB,0,0,bulbPos,bulbCol);
-glowLocalPts.push({x:ox+cs*tx,y:oy+.025,z:oz-sn*tx,r:1.05*Math.max(W,D)});
 }else if(st.struct==="table"){
 const ty=.165,tw=.26,td=.38;
 pushLocal(unitBox,ox,oy,oz,cs,sn,yaw,0,ty,0,tw,.022,td,pick(rngColor,WOOD_COLORS));
@@ -894,7 +902,6 @@ addMerchandise(st,ox,oy,oz,cs,sn,yaw,0,ty+.011,tw,td);
 pushLocal(unitCyl,ox,oy,oz,cs,sn,yaw,faceDir*.07,ty+.024,.36*td,.026,.014,.026,0x334155);
 pushLocal(unitCyl,ox,oy,oz,cs,sn,yaw,faceDir*.07,ty+.048,.36*td,.028,.034,.028,LANTERN_GLOW,0,0,bulbPos,bulbCol);
 pushLocal(unitCone,ox,oy,oz,cs,sn,yaw,faceDir*.07,ty+.072,.36*td,.038,.016,.038,0x334155);
-glowLocalPts.push({x:ox,y:oy+.025,z:oz,r:.82*Math.max(W,D)});
 }else if(st.struct==="tarp"){
 const tarpCol=pick(rngColor,[0x2563eb,0x1d4ed8,0xea580c,0x16a34a,0xd97706]);
 pushLocal(unitBox,ox,oy,oz,cs,sn,yaw,faceDir*.04,.008,0,.32,.012,.38,tarpCol);
@@ -906,7 +913,6 @@ pushLocal(unitBox,ox,seatBase,oz,cs,sn,yaw,vendorLocalX,.068,0,.095,.018,.095,0x
 for(const sx of[-1,1])for(const sz of[-1,1])pushLocal(unitBox,ox,seatBase,oz,cs,sn,yaw,vendorLocalX+sx*.034,.034,sz*.034,.014,.068,.014,0x78350f);
 pushLocal(unitCyl,ox,oy,oz,cs,sn,yaw,faceDir*.14,.020,.16,.024,.014,.024,0x334155);
 pushLocal(unitCyl,ox,oy,oz,cs,sn,yaw,faceDir*.14,.042,.16,.026,.032,.026,LANTERN_GLOW,0,0,bulbPos,bulbCol);
-glowLocalPts.push({x:ox,y:oy+.025,z:oz,r:.78*Math.max(W,D)});
 }else if(st.struct==="cart"){
 const bodyCol=pick(rngColor,[0xdc2626,0x2563eb,0xf59e0b,0x16a34a,0xe8ecfa]);
 pushLocal(unitBox,ox,oy,oz,cs,sn,yaw,0,.15,0,.22,.12,.36,bodyCol);
@@ -923,7 +929,6 @@ for(const sx of[-.10,.10])for(const sz of[-.16,.16])pushLocal(unitBox,ox,oy,oz,c
 addMerchandise(st,ox,oy,oz,cs,sn,yaw,0,.21,.20,.32);
 pushLocal(unitBox,ox,oy,oz,cs,sn,yaw,faceDir*.08,.365,0,.008,.03,.008,0x111827,0,0,cablePos,cableCol);
 pushLocal(unitIco,ox,oy,oz,cs,sn,yaw,faceDir*.08,.338,0,.032,.034,.032,WARM_BULB,0,0,bulbPos,bulbCol);
-glowLocalPts.push({x:ox,y:oy+.025,z:oz,r:.86*Math.max(W,D)});
 }else{
 pushLocal(unitBox,ox,oy,oz,cs,sn,yaw,0,.34,0,.018,.018,.38,0x475359);
 pushLocal(unitBox,ox,oy,oz,cs,sn,yaw,0,.34,0,.018,.018,.38,0x475359,0,0,coarsePos,coarseCol);
@@ -938,7 +943,6 @@ pushLocal(unitBox,ox,oy,oz,cs,sn,yaw,0,.24,k*.065,.095,.14,.048,c,0,0,coarsePos,
 }
 pushLocal(unitBox,ox,oy,oz,cs,sn,yaw,faceDir*.04,.36,0,.04,.010,.010,0x1f2937,0,0,cablePos,cableCol);
 pushLocal(unitIco,ox,oy,oz,cs,sn,yaw,faceDir*.065,.345,0,.028,.030,.028,WARM_BULB,0,0,bulbPos,bulbCol);
-glowLocalPts.push({x:ox,y:oy+.025,z:oz,r:.80*Math.max(W,D)});
 }
 const vp=xform(ox,oy,oz,cs,sn,vendorLocalX,0,vendorLocalZ);
 const footY=groundY(vp[0],vp[2]),seatTopWorld=vendorSeated?footY+.077:null;
@@ -974,7 +978,7 @@ function panel(a,b,c,d,col){
 for(let i=0;i<nFloor;i++){
  for(let j=0;j<nFloor;j++)panel(pad(i,j,floorT),pad(i,j+1,floorT),pad(i+1,j+1,floorT),pad(i+1,j,floorT),pal.floor);
  for(const [x,z,dx,dz] of [[0,i,0,1],[i,nFloor,1,0],[nFloor,nFloor-i,0,-1],[nFloor-i,0,-1,0]])
-  panel(pad(x,z,0),pad(x,z,floorT),pad(x+dx,z+dz,floorT),pad(x+dx,z+dz,0),pal.w0);
+  panel(pad(x,z,0),pad(x+dx,z+dz,0),pad(x+dx,z+dz,floorT),pad(x,z,floorT),pal.w0);
 }
 pushLocal(unitBox,bx,by,bz,cs,sn,yaw,0,.5*wallH,0,S,wallH,S,pal.w0,0,0,coarsePos,coarseCol);
 /* ท่อผนังเป่าลมโค้งพอง 2 ชั้นพร้อมแถบรอยตะเข็บ */
@@ -985,50 +989,55 @@ pushLocal(unitCyl,bx,by,bz,cs,sn,yaw,0,ly,hS-.5*wallT,rTube*2,S-2*cr,rTube*2,lay
 pushLocal(unitCyl,bx,by,bz,cs,sn,yaw,-(hS-.5*wallT),ly,0,rTube*2,S-2*cr,rTube*2,layer?pal.seam:pal.w2,.5*Math.PI,0,bpWallPos,bpWallCol);
 for(const sz of[-.27*sc,.27*sc])pushLocal(unitCyl,bx,by,bz,cs,sn,yaw,hS-.5*wallT,ly,sz,rTube*2,.22*sc,rTube*2,layer?pal.seam:pal.w3,.5*Math.PI,0,bpWallPos,bpWallCol);
 }
-/* เสาทรงกลมเป่าลม 4 มุมพร้อมยอดโค้ง */
-for(const sx of[-1,1])for(const sz of[-1,1]){
-const cx=sx*(hS-cr),cz=sz*(hS-cr);
-pushLocal(unitCyl,bx,by,bz,cs,sn,yaw,cx,.5*towerH,cz,2.05*cr,towerH,2.05*cr,pal.tower,0,0,bpWallPos,bpWallCol);
-pushLocal(unitIco,bx,by,bz,cs,sn,yaw,cx,towerH+.02*sc,cz,1.95*cr,1.35*cr,1.95*cr,pal.cap,0,0,bpWallPos,bpWallCol);
+/* มุมหน้ามนเตี้ยต่อกับผนังและซุ้มคลื่น ส่วนยอดตกแต่งยึดกับฐานหลัง */
+for(const sign of[-1,1]){
+ const z=sign*(hS-cr),x=-(hS-cr);
+ pushLocal(unitIco,bx,by,bz,cs,sn,yaw,-x,.49*wallH,z,2.25*cr,1.2*wallH,2.25*cr,pal.tower,0,0,bpWallPos,bpWallCol);
+ pushLocal(unitCyl,bx,by,bz,cs,sn,yaw,x,.5*towerH,z,2.05*cr,towerH,2.05*cr,pal.tower,0,0,bpWallPos,bpWallCol);
+ if(isSpace){
+  pushLocal(unitIco,bx,by,bz,cs,sn,yaw,x,towerH+.018,z,.27,.25,.27,sign<0?pal.cap:pal.slide,0,0,bpWallPos,bpWallCol);
+  pushLocal(unitCyl,bx,by,bz,cs,sn,yaw,x,towerH+.018,z,.39,.028,.39,pal.seam,.26,sign*.22,bpWallPos,bpWallCol);
+ }else{
+  pushLocal(unitIco,bx,by,bz,cs,sn,yaw,x,towerH-.02,z,2.25*cr,cr,2.25*cr,pal.cap,0,0,bpWallPos,bpWallCol);
+  pushLocal(unitCone,bx,by,bz,cs,sn,yaw,x,towerH+.097*sc,z,2.16*cr,.20*sc,2.16*cr,sign<0?pal.w0:pal.w2,0,0,bpWallPos,bpWallCol);
+ }
 }
-/* ของตกแต่งประจำธีม (รูปทรงเรขาคณิตสามัญ ไม่มีตัวละครลิขสิทธิ์หรือโลโก้) */
-if(isSpace){
-/* ธีมอวกาศ: จรวดสามัญบนเสาหลัง + ดาวเคราะห์วงแหวน + ดาวดวงเล็ก */
-const rx0=-(hS-cr),rz0=-(hS-cr);
-pushLocal(unitCyl,bx,by,bz,cs,sn,yaw,rx0,towerH+.12*sc,rz0,.09*sc,.18*sc,.09*sc,0xe2e8f0,0,0,bpWallPos,bpWallCol);
-pushLocal(unitCone,bx,by,bz,cs,sn,yaw,rx0,towerH+.25*sc,rz0,.095*sc,.10*sc,.095*sc,0xef4444,0,0,bpWallPos,bpWallCol);
-const px0=-(hS-cr),pz0=(hS-cr);
-pushLocal(unitIco,bx,by,bz,cs,sn,yaw,px0,towerH+.14*sc,pz0,.13*sc,.13*sc,.13*sc,0x38bdf8,0,0,bpWallPos,bpWallCol);
-pushLocal(unitCyl,bx,by,bz,cs,sn,yaw,px0,towerH+.14*sc,pz0,.24*sc,.016*sc,.24*sc,0xfacc15,.22,.18,bpWallPos,bpWallCol);
-for(const sz of[-.22*sc,0,.22*sc])pushLocal(unitIco,bx,by,bz,cs,sn,yaw,-(hS-.5*wallT),wallH+.08*sc,sz,.048*sc,.048*sc,.048*sc,0xfef08a,0,0,bpWallPos,bpWallCol);
-}else{
-/* ธีมปราสาทสายรุ้ง: ยอดหอคอยทรงกรวย + ซุ้มโค้งสายรุ้ง 5 สีเหนือทางเข้า */
-for(const sx of[-1,1])for(const sz of[-1,1]){
-pushLocal(unitCone,bx,by,bz,cs,sn,yaw,sx*(hS-cr),towerH+.14*sc,sz*(hS-cr),1.55*cr,.20*sc,1.55*cr,sz<0?0xef4444:0x3b82f6,0,0,bpWallPos,bpWallCol);
-}
-const rbCols=[0xef4444,0xf97316,0xfacc15,0x22c55e,0x3b82f6];
-for(let k=0;k<5;k++){
-const ang=-.62+k*.31;
-const az=Math.sin(ang)*(.24*sc),ay=wallH+.14*sc+Math.cos(ang)*(.14*sc);
-pushLocal(unitIco,bx,by,bz,cs,sn,yaw,hS-.5*wallT,ay,az,.085*sc,.09*sc,.105*sc,rbCols[k],0,0,bpWallPos,bpWallCol);
-}
+/* กวาดหน้าตัดกลมต่อเนื่องตามแนวคลื่น ปลายจมในมุมทั้งสอง เว้นทางเข้าตรงกลาง */
+const bands=isSpace?[pal.w2,pal.w0,pal.w1,pal.cap,pal.w1,pal.w0,pal.w2]:[pal.w0,0xf97316,pal.w1,pal.w3,pal.w2,0x7852db,0xf472b6];
+let ring;
+for(let i=0;i<=28;i++){
+ const t=i/28,a=Math.PI*t,z=(2*t-1)*(hS-cr);
+ const y=.21+.36*Math.sin(a)+.105*Math.sin(5*a);
+ const slope=Math.PI*(.36*Math.cos(a)+.525*Math.cos(5*a))/(2*(hS-cr)),norm=Math.hypot(1,slope);
+ const row=[];
+ for(let j=0;j<8;j++){
+  const b=j*Math.PI/4,h=.082*Math.sin(b)/norm;
+  row.push([hS-cr+.082*Math.cos(b),y+h,z-h*slope])
+ }
+ if(ring)for(let j=0;j<8;j++){
+  const n=(j+1)%8;
+  quad(bx,by,bz,cs,sn,row[j],ring[j],ring[n],row[n],bands[(i-1)>>2],bpWallPos,bpWallCol);
+ }
+ ring=row;
 }
 /* สไลเดอร์กว้าง 85% ด้านซ้าย + ทางปีน 15% ด้านขวา (มองจากทางเข้า) พร้อมขอบข้างโค้งเป่าลม */
 const slideW=.64*sc,slide85=.85*slideW,climb15=.15*slideW;
 const deckH=.34*sc,backX=-(hS-.16*sc),frontX=.08*sc;
 const slideZCenter=-rightSign*.5*climb15,climbZCenter=rightSign*.5*slide85;
-pushLocal(unitBox,bx,by,bz,cs,sn,yaw,backX,.5*deckH,0,.20*sc,deckH,slideW,pal.deck,0,0,bpWallPos,bpWallCol);
+pushLocal(unitBox,bx,by,bz,cs,sn,yaw,backX-.05*sc,.5*deckH,0,.10*sc,deckH,slideW,pal.deck,0,0,bpWallPos,bpWallCol);
 pushLocal(unitCyl,bx,by,bz,cs,sn,yaw,backX,deckH,0,.07*sc,slideW,.07*sc,pal.seam,.5*Math.PI,0,bpWallPos,bpWallCol);
 const slopeDx=frontX-backX,slopeDy=deckH-floorT,slopeLen=Math.hypot(slopeDx,slopeDy);
 const slopeAng=Math.atan2(slopeDy,Math.abs(slopeDx));
 pushLocal(unitBox,bx,by,bz,cs,sn,yaw,.5*(backX+frontX),.5*(deckH+floorT),slideZCenter,slopeLen,.045*sc,slide85,pal.slide,0,-slopeAng,bpWallPos,bpWallCol);
 for(const bs of[-1,1])pushLocal(unitCyl,bx,by,bz,cs,sn,yaw,.5*(backX+frontX),.5*(deckH+floorT)+.03*sc,slideZCenter+bs*(.5*slide85),.032*sc,slopeLen,.032*sc,pal.seam,0,.5*Math.PI-slopeAng,bpWallPos,bpWallCol);
-const climbSteps=[];
-for(let k=0;k<4;k++){
-const f=(k+.5)/4;
-const sx=frontX+(backX-frontX)*f,sy=floorT+(deckH-floorT)*f;
-climbSteps.push({x:sx,y:sy,z:climbZCenter});
-pushLocal(unitBox,bx,by,bz,cs,sn,yaw,sx,sy-.014*sc,climbZCenter,.055*sc,.026*sc,climb15,pal.climb,0,0,bpWallPos,bpWallCol);
+/* เบาะปิดเต็มใต้ขั้น มีบ่ากลมเชื่อมกับลูกตั้งทุกขั้น ใช้ตำแหน่งเดียวกับเท้าเด็ก */
+const climbSteps=[],risers=10,run=slopeDx/risers,rise=slopeDy/risers;
+for(let k=0;k<risers;k++){
+ const sx=frontX-(k+.5)*run,sy=floorT+(k+1)*rise;
+ climbSteps.push({x:sx,y:sy,z:climbZCenter});
+ const bottom=floorT-.024,h=sy-bottom-.012;
+ pushLocal(unitBox,bx,by,bz,cs,sn,yaw,sx,bottom+h/2,climbZCenter,run+.001,h,climb15,pal.climb,0,0,bpWallPos,bpWallCol);
+ pushLocal(unitCyl,bx,by,bz,cs,sn,yaw,sx,sy-.024,climbZCenter,run*1.09,climb15,.05,k%2?pal.climb:pal.seam,Math.PI/2,0,bpWallPos,bpWallCol);
 }
 const ballCols=isSpace?[0x38bdf8,0x818cf8,0xfacc15,0x22d3ee,0xc084fc,0xf472b6]:[0xef4444,0x3b82f6,0xfacc15,0x22c55e,0xf97316,0xec4899];
 for(let k=0;k<32;k++){
@@ -1045,7 +1054,6 @@ const poleH=.44*sc;
 pushLocal(unitCyl,bx,by,bz,cs,sn,yaw,px,.5*poleH,pz,.020,poleH,.020,0x334155);
 pushLocal(unitIco,bx,by,bz,cs,sn,yaw,px,poleH+.018,pz,.038,.040,.038,WARM_BULB,0,0,bulbPos,bulbCol);
 }
-glowLocalPts.push({x:bx,y:by+.025,z:bz,r:1.15*S});
 bpData={bx,by,bz,yaw,cs,sn,bpFace,rightSign,hS,S,sc,floorT,wallH,deckH,backX,frontX,slideW,slide85,climb15,slideZCenter,climbZCenter,slopeAng,climbSteps,theme:ballPit.theme};
 }
 unitBox.dispose();unitCyl.dispose();unitCone.dispose();unitIco.dispose();
@@ -1086,10 +1094,10 @@ function lampWeights(arr){
   let closest=0;
   for(const f of marketFixtures){
    const dy=arr[i+1]-f.y,dx=arr[i]-f.x,dz=arr[i+2]-f.z;
-   const r=f.r+.145,w=1-(dx*dx+dy*dy+dz*dz)/(r*r);
+   const r=f.r+.36,w=1-(dx*dx+dy*dy+dz*dz)/(r*r);
    if(w>closest)closest=w;
   }
-  result[i/3]=Math.round(119*closest*closest);
+  result[i/3]=Math.round(151*closest*closest);
  }
  return new THREE.BufferAttribute(result,1,true)
 }
@@ -1176,39 +1184,41 @@ if(bpBallMidMesh)bpBallMidMesh.visible=!1;
 }
 
 /* แสงอุ่นตกกระทบพื้น 2 ระดับ (Near/Mid รายร้าน และ Far รวมกลุ่ม) */
+/* แสงจากหลอดจริงตกบนพื้นตามแนวโค้ง คำนวณครั้งเดียว รับค่าความสว่างส่วนกลาง
+   ใช้ค่าสูงสุดต่อจุด ไม่ซ้อนสีเหลืองเมื่อร้านอยู่ติดกัน */
 const glowMat=new THREE.ShaderMaterial({
-transparent:!0,depthWrite:!1,uniforms:{uGain:{value:0}},
-vertexShader:"varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}",
-fragmentShader:"uniform float uGain;varying vec2 vUv;void main(){float d=length(vUv*2.-1.);float a=1.-smoothstep(0.,1.,d);a=a*a*0.16*uGain;if(a<0.004)discard;gl_FragColor=vec4(1.0,0.94,0.84,a);}"
+ transparent:true,depthWrite:false,uniforms:{uGain:{value:0}},
+ vertexShader:"attribute float aSpill; varying float spill; void main(){spill=aSpill;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}",
+ fragmentShader:"uniform float uGain;varying float spill;void main(){float a=spill*uGain;if(a<.003)discard;gl_FragColor=vec4(.98,.94,.86,a);}"
 });
 ownedMats.push(glowMat);
-const buildGlowMesh=(pts,name)=>{
-if(!pts.length)return null;
-const pos=[],uv=[],idx=[];
-for(let i=0;i<pts.length;i++){
-const q=pts[i],r=q.r,b=i*4;
-pos.push(q.x-r,q.y,q.z-r,q.x+r,q.y,q.z-r,q.x+r,q.y,q.z+r,q.x-r,q.y,q.z+r);
-uv.push(0,0,1,0,1,1,0,1);
-idx.push(b,b+2,b+1,b,b+3,b+2);
+function buildGlowMesh(res,name){
+ const pos=[],weight=[],idx=[],len=totalLen+1.8,along=Math.ceil(len/res),wide=Math.ceil(2.96/res);
+ for(let i=0;i<=along;i++){
+  const s=i*len/along-.9,p=sampleRoadS(s),dir=tangentRoadS(s);
+  for(let j=0;j<=wide;j++){
+   const off=(j/wide-.5)*2.96,x=p.x+dir.z*off,z=p.z-dir.x*off;
+   let best=0;
+   for(const f of marketFixtures){
+    const dx=x-f.x,dz=z-f.z,r=f.r+.68;
+    const d=1-(dx*dx+dz*dz)/(r*r);
+    if(d>best)best=d
+   }
+   const k=weight.length;
+   pos.push(x,groundY(x,z)+.012,z);
+   weight.push(.31*best*best*Math.min(1,j,wide-j,i,along-i));
+   if(i&&j)idx.push(k-wide-2,k-1,k,k-wide-2,k,k-wide-1);
+  }
+ }
+ const g=new THREE.BufferGeometry;
+ g.setAttribute("position",new THREE.Float32BufferAttribute(pos,3));
+ g.setAttribute("aSpill",new THREE.Float32BufferAttribute(weight,1));
+ g.setIndex(idx);ownedGeos.push(g);
+ const m=new THREE.Mesh(g,glowMat);m.name=name;m.renderOrder=5;ownedMeshes.add(m);root.add(m);
+ return m
 }
-const g=new THREE.BufferGeometry;
-g.setAttribute("position",new THREE.Float32BufferAttribute(pos,3));
-g.setAttribute("uv",new THREE.Float32BufferAttribute(uv,2));
-g.setIndex(idx);
-ownedGeos.push(g);
-const m=new THREE.Mesh(g,glowMat);
-m.name=name;m.renderOrder=5;ownedMeshes.add(m);root.add(m);
-return m;
-};
-glowLocalPts.length=0;
-for(const f of marketFixtures)glowLocalPts.push({x:f.x,z:f.z,y:groundY(f.x,f.z)+.008,r:f.r});
-const glowNearMesh=buildGlowMesh(glowLocalPts,"market-glow-near");
-const glowFarPts=[];
-glowFarPts.push(...glowLocalPts);
-const glowFarMesh=buildGlowMesh(glowFarPts,"market-glow-far");
-if(glowFarMesh)glowFarMesh.visible=!1;
-
-/* ลงทะเบียนหลอดไฟจริงเข้าช่องแสงเฉพาะตลาดของ core/ระบบแสง.js (ไม่แตะไฟเมืองรวม) */
+const glowNearMesh=buildGlowMesh(.135,"market-glow-near"),glowFarMesh=buildGlowMesh(.28,"market-glow-far");
+glowFarMesh.visible=false;
 const unregMarketGlow=typeof p.lighting?.registerMarketGlow==="function"?p.lighting.registerMarketGlow(marketId,marketFixtures):null;
 
 /* ควันปิ้งย่างบน GPU เฉพาะเมื่อมีร้านปิ้งย่างจริงในผัง */

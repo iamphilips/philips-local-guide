@@ -83,7 +83,7 @@ for(let k=0;k<=count;k++)for(let i=0;i<2;i++){
 }
 /* ตรวจตลอดเส้น ไม่เลือกเลนที่ทุกตัวเลือกถูกปิด */
 const crossings=[],locks=[];
-for(let s=.75;s<totalLen-.75;s+=step){
+for(let s=1.45;s<totalLen-1.45;s+=step){
  if(inMouth(s)||Math.abs(s-ballPit.s)<ballPit.size*.6)continue;
  locate(s,lane(s,1),aim);locate(s,lane(s,-1),aux);
  if(segClear(aim.x,aim.z,aux.x,aux.z,rad+.055))crossings.push(s)
@@ -124,6 +124,26 @@ if(va.seated){
  ag.footDelta=(groundY(fx,fz)-ow.y)/ow.ps;
 }
 
+}
+
+/* วัดความกว้างที่เบี่ยงได้จริงครั้งเดียว แล้วไล่ระดับทั้งก่อนและหลังแผง */
+const widths=Array.from({length:4},()=>new Float32Array(count+1));
+for(let j=0;j<4;j++){
+ const w=widths[j],path=lanes[j>>1];
+ for(let k=0;k<=count;k++){
+  for(let a=1;a<=7;a++){
+   locate(k*step-margin,path[k]+(j%2?1:-1)*a*.022,aux);
+   if(!pointClear(aux.x,aux.z,rad+.012)||vendorOwners.some(q=>(q.x-aux.x)**2+(q.z-aux.z)**2<.17**2))break;
+   w[k]=a/7;
+  }
+ }
+ for(let k=1;k<=count;k++)w[k]=Math.min(w[k],w[k-1]+.145);
+ for(let k=count-1;k>=0;k--)w[k]=Math.min(w[k],w[k+1]+.145);
+}
+function width(s,dir,wish){
+ const k=Math.min(count-1,Math.max(0,(s+margin)/step)),i=k|0;
+ const w=widths[(dir>0?0:2)+(wish>0?1:0)];
+ return w[i]+(w[i+1]-w[i])*(k-i);
 }
 
 /* เด็กเล่นบ้านลม 4-8 ฅน (คงพฤติกรรม 9 สถานะเดิมที่ผ่านตรวจรับแล้ว) */
@@ -214,13 +234,16 @@ function unlink(v){
  if(grid[k]===v.index)grid[k]=next[v.index];
  else for(let i=grid[k];i>=0;i=next[i])if(next[i]===v.index){next[i]=next[v.index];break}
 }
-function occupiedBy(v,x,z,spacing=.15){
+function occupiedBy(v,x,z,spacing=.15,advanceS=NaN){
  const cx=Math.floor(x/.22),cz=Math.floor(z/.22);
  const ax=v?.x??x,az=v?.z??z,dx=x-ax,dz=z-az,ll=dx*dx+dz*dz;
  const r=Math.ceil((spacing+Math.sqrt(ll))/.22);
  for(let i=-r;i<=r;i++)for(let j=-r;j<=r;j++){
   for(let k=grid[(((cx+i)&63)<<6)|((cz+j)&63)];k>=0;k=next[k]){
    const u=owners[k];if(v===u)continue;
+   // ป้องกันเดินตีคู่จนปิดทางกันเองเมื่อช่วงถัดไปแคบลง
+   if(Number.isFinite(advanceS)&&u.dir===v.dir&&!u.turning&&
+     (u.s-v.s)*v.dir>0&&(u.s-advanceS)*v.dir<.156)return u;
    const ux=u.x-ax,uz=u.z-az,f=ll?Math.min(1,Math.max(0,(ux*dx+uz*dz)/ll)):1;
    if((ux-dx*f)**2+(uz-dz*f)**2<spacing*spacing)return u;
   }
@@ -229,21 +252,37 @@ function occupiedBy(v,x,z,spacing=.15){
 }
 const inside=(s,a,b)=>s>Math.min(a,b)&&s<Math.max(a,b);
 
-let pending=null,initial=true;
+/* ขณะประตูแน่นให้รอในพูล ไม่ตั้งแถวบนถนน */
+let pending=null,initial=true,nextEntry=0;
+function clearEntry(side){
+ const gate=gateways[side];
+ for(const v of ordered){
+  const d=(v.s-gate.lastObstacleS)*gate.dir;
+  if(d<1.33&&(v.turning||!v.leg&&v.dir!==gate.dir)||d<.22&&(v.stuckT>.25||v.dir===gate.dir))return false;
+ }
+ return true
+}
 function intention(max){
  const type=pickGroupType(),size=Math.min(max,groupSizeOf(type));
  let head=0,tail=0;
  for(const v of visitorOwners)if(v.ag.active)v.originGate==="head"?head++:tail++;
- const origin=rngBehav()<(head<tail?.68:head>tail?.32:.5)?"head":"tail";
+ let origin=rngBehav()<(head<tail?.68:head>tail?.32:.5)?"head":"tail";
+ if(!clearEntry(origin))origin=origin==="head"?"tail":"head";
  const dir=gateways[origin].dir,other=dir>0?gateways.tail:gateways.head;
- const endTurn=other.lastObstacleS+dir*(.34+.28*rngBehav());
+ const endTurn=other.lastObstacleS+dir*.38;
  const groupType=size===1?"solo":type;
- const family=groupType==="family";
- const middle=!family&&crossings.length&&rngBehav()<.56;
- let bend=middle?pick(crossings):endTurn;
- if(middle&&Math.abs(bend-gateways[origin].lastObstacleS)<1.25)bend=endTurn;
- const turn=middle&&bend!==endTurn?"cross":"end";
- const group={id:nextGroupId++,origin,dir,groupType,size,bend,turn,endTurn,pace:WALK_SPEED_BASE*(.88+.24*rngBehav()),members:[]};group.fallback={...group,bend:endTurn,turn:"end"};return group;
+ const group={id:nextGroupId++,origin,dir,groupType,size,bend:endTurn,turn:"end",endTurn,pace:WALK_SPEED_BASE*(.85+.37*rngBehav()),members:[],spread:.19+.059*rngBehav()};
+ // เลือกทางกลับและช่องสำรองล่วงหน้าตามพื้นที่ว่างจริง ไม่สุ่มใหม่ระหว่างเดิน
+ if(!crossings.length||groupType==="family"||rngBehav()<.1)return group;
+ const first=dir>0?Math.min(pick(crossings),pick(crossings)):Math.max(pick(crossings),pick(crossings)),choices=[first];
+ for(let i=0;i<12;i++){
+  const b=pick(crossings);
+  if((b-first)*dir>0&&choices.every(x=>Math.abs(x-b)>.52))choices.push(b);
+ }
+ choices.sort((a,b)=>(a-b)*dir);
+ let route=group;
+ for(let i=choices.length-1;i>=0;i--)route={...group,bend:choices[i],turn:"cross",fallback:route};
+ return route;
 }
 function makePlan(v,g,index){
  const steps=[],entrance=gateways[g.origin],d=g.dir;
@@ -254,7 +293,11 @@ function makePlan(v,g,index){
    (st.side===-dir&&st.row!=="center"||st.row==="center"&&st.side===dir));
   if(candidates.length){
    const st=pick(candidates);
-   steps.push({leg,s:st.s,stall:st,act:pick(["look","talk","buy"]),duration:1.4+v.ag.trait*.6+rngBehav()});
+   steps.push({leg,s:st.s,stall:st,act:pick(["look","talk","buy"]),duration:.75+v.ag.trait*.32+1.35*rngBehav()});
+  }
+  if(candidates.length>3&&rngBehav()<.42){
+   const extra=pick(candidates);
+   if(Math.abs(extra.s-steps.at(-1).s)>1.1)steps.push({leg,s:extra.s,stall:extra,act:"look",duration:.6+rngBehav()})
   }
   const watch=ballPit.s+(ballPit.end==="tail"?1:-1)*(.36-.18*index);
   if(g.groupType==="family"&&dir===-gap.bank&&inside(watch,lo,hi)){
@@ -269,7 +312,7 @@ function admit(g,warm,baseS=0,leg=0){
  const dir=leg?-g.dir:g.dir;
  members.length=0;
  for(let j=0;j<g.size;j++){
-  const s=warm?baseS-dir*j*.208:gateways[g.origin].externalSpawnS-dir*j*.193;
+  const s=warm?baseS-dir*j*g.spread:gateways[g.origin].externalSpawnS-dir*j*g.spread;
   if(warm&&(!inside(s,.18,totalLen-.18)||inMouth(s)||Math.abs(s-g.bend)<.32||!inside(s,gateways[g.origin].externalSpawnS,g.bend)))return false;
   const lat=lane(s,dir);locate(s,lat,tmp);
   if(occupiedBy(null,tmp.x,tmp.z,.17)||!pointClear(tmp.x,tmp.z,BODY_RADIUS))return false;
@@ -283,7 +326,9 @@ function admit(g,warm,baseS=0,leg=0){
   v.groupId=g.id;v.groupMembers=g.members;v.groupType=g.groupType;v.originGate=g.origin;
   v.route=g;v.leg=leg;v.dir=dir;v.turning=false;v.cross=0;v.stepIdx=0;
   v.gateState=warm?"WALKING":"FADE_IN_WHILE_WALKING";v.alpha=warm?1:0;
-  v.maxSpeed=g.pace*(.98+.04*rngBehav());v.speed=warm?v.maxSpeed:0;v.gait=rngBehav()*6.28;
+  v.maxSpeed=g.pace*(.96+.08*rngBehav());
+  v.bias=(j%2?1:-1)*(.022+.038*rngBehav());v.phase=6.28*rngBehav();
+  v.sway=.034+.046*rngBehav();v.bow=.24+.071*rngBehav();v.speed=warm?v.maxSpeed:0;v.gait=rngBehav()*6.28;
   v.stuckT=v.dwellT=0;v.targetStall=null;v.waiting=false;
   v.rx=v.x;v.rz=v.z;v.y=v.ry=groundY(v.x,v.z);
   locate(v.s+dir*.03,v.lat,aux);
@@ -318,8 +363,19 @@ function stop(v,a){
  v.dwellT=a.duration;v.speed=0;v.targetStall=shop;v.gateState="BROWSING";
  if(a.act==="buy"&&shop&&trade(v.ag,shop.ag,simTime))v.dwellT=Math.max(1.45,v.dwellT);
  if(a.act==="watch"||a.act==="talk"){
+  const near=[v];
   for(const u of v.groupMembers){
-   if(u===v||!u.ag.active||u.groupId!==v.groupId||Math.hypot(v.x-u.x,v.z-u.z)>.53||u.turning||inMouth(u.s))continue;
+   if(u===v||u.groupId!==v.groupId||!u.ag.active||u.turning||u.ag.busy||u.ag.item||u.ag.partner||u.ag.conv||u.ag.slot||u.alpha<1||inMouth(u.s)||Math.hypot(v.x-u.x,v.z-u.z)>.56)continue;
+   near.push(u)
+  }
+  if(near.length>=3&&!v.ag.partner&&!v.ag.item&&!v.ag.busy&&talkGroup(near.map(x=>x.ag),simTime,"market",1.8)){
+   for(let j=0;j<near.length;j++){
+    const u=near[j];u.dwellT=Math.max(1.8,u.dwellT);u.speed=0;u.gateState="BROWSING";u.targetStall=near[(j+1)%near.length]
+   }
+   return;
+  }
+  for(const u of v.groupMembers){
+   if(u===v||!u.ag.active||u.groupId!==v.groupId||Math.hypot(v.x-u.x,v.z-u.z)>.53||u.turning||u.alpha<1||inMouth(u.s))continue;
    if(talk(v.ag,u.ag,simTime,"market_pair",2)){
     v.dwellT=Math.max(2,v.dwellT);u.dwellT=Math.max(u.dwellT,2);u.gateState="BROWSING";
     v.targetStall=u;u.targetStall=v;return;
@@ -345,29 +401,43 @@ function advance(v,dt){
  if(!v.leg&&!v.turning&&dir*(g.bend-v.s)<=step){
   /* จองทั้งทางข้ามและช่องรับฝั่งตรงข้ามก่อนเลี้ยว ป้องกันการปิดทางสวน */
   let blocked=false;
-  for(const r of locks)if(Math.abs(r.route.bend-g.bend)<.86){blocked=true;break}
+  for(const r of locks)if(r.route.turn==="cross"&&Math.abs(r.route.bend-g.bend)<.65){blocked=true;break}
   // ให้ผู้ที่อยู่เลยจุดเริ่มเลี้ยวไปแล้วออกจากแนวโค้งก่อนเสมอ
-  for(let k=2;k<=5&&!blocked;k++){
+  for(let k=2;g.turn==="cross"&&k<=4&&!blocked;k++){
    const at=g.bend+dir*k*.075;
    locate(at,lane(at,dir),aux);
    const front=occupiedBy(null,aux.x,aux.z,.145);
    if(front&&front.kind==="visitor"&&dir*(front.s-v.s)>0)blocked=true;
   }
-  for(let i=-2;i<=3&&!blocked;i++){
+  for(let i=-2;g.turn==="cross"&&i<=2&&!blocked;i++){
    const at=g.bend-dir*i*.115;
    locate(at,lane(at,-dir),aux);const body=occupiedBy(null,aux.x,aux.z,.17);if(body&&body!==v)blocked=true;
   }
+  // ปลายตลาดเป็นโค้งเดินต่อเนื่อง ใช้การตรวจระยะจริง ไม่ปิดประตูตลอดเวลาที่มีผู้เลี้ยว
+  if(g.turn==="cross")for(const u of ordered){
+   if(u!==v&&u.ag.active&&u.dir===dir&&(v.s-u.s)*dir>0&&(v.s-u.s)*dir<.147){blocked=true;break}
+  }
+  if(g.turn==="end")for(const u of ordered){
+   if(u.ag.active&&u.dir===-dir&&!u.leg&&dir*(u.s-g.bend)>-.23){blocked=true;break}
+  }
   if(blocked){
-   if(g.turn==="cross"){v.route=g.fallback}
+   if(g.turn==="cross"&&v.stuckT>.85){v.route=g.fallback;v.stuckT=0}
    else{v.speed=0;v.stuckT+=dt;return}
-  }else{v.turning=true;v.cross=0;v.speed=0;locks.push(v)}
+  }else{v.turning=true;v.cross=0;if(g.turn==="cross")v.speed=0;locks.push(v)}
 
  }
  if(v.turning){
-  cross=Math.min(1,v.cross+step/(2*laneBase+.13));
-  const bulge=g.turn==="end"?.21:.038;
+  cross=Math.min(1,v.cross+step/(g.turn==="end"?.96:2*laneBase+.065));
+  const bulge=g.turn==="end"?v.bow:.038;
   ns=g.bend+dir*bulge*Math.sin(Math.PI*cross);
-  nl=lane(g.bend,dir)*(1-cross)+lane(g.bend,-dir)*cross;
+  const blend=g.turn==="end"?.5-.5*Math.cos(Math.PI*cross):cross;
+  nl=lane(g.bend,dir)*(1-blend)+lane(g.bend,-dir)*blend;
+ }
+ if(!v.turning){
+  const room=Math.min(1,Math.abs(ns-g.bend)*2);
+  const wish=v.bias+v.sway*Math.sin(ns*2.3+v.phase);
+  const target=nl+room*wish*width(ns,dir,wish);
+  nl=v.lat+Math.max(-.65*step,Math.min(.65*step,target-v.lat));
  }
  locate(ns,nl,aim);
  const dx=aim.x-v.x,dz=aim.z-v.z,len=Math.hypot(dx,dz);
@@ -378,9 +448,9 @@ function advance(v,dt){
  }
  if(!v.turning)for(const x of locks){
  const ahead=(x.route.bend-v.s)*dir;
- if(ahead>0&&ahead<.43){v.speed=0;v.stuckT+=dt;return}
+ if(x.route.turn==="cross"&&ahead>0&&ahead<.28){v.speed=0;v.stuckT+=dt;return}
 }
-const other=occupiedBy(v,aim.x,aim.z);
+const other=occupiedBy(v,aim.x,aim.z,.15,v.turning?NaN:ns);
  if(other||!pointClear(aim.x,aim.z,BODY_RADIUS)){
   v.speed=0;v.stuckT+=dt;
   if(v.turning&&v.cross===0&&v.stuckT>1.5&&g.turn==="cross"){locks.splice(locks.indexOf(v),1);
@@ -419,10 +489,14 @@ function traffic(dt,opening,inView,tier){
  const cb=crowdBudget.update(marketId,dt,load, totalPool,protectedCount,minProtected);
  const left=opening?Math.max(0,cb.target-minProtected-ordered.length):0;
  if(initial&&opening){initial=false;warmStart(left)}
- else if(left>0){
+ else if(left>0&&simTime>=nextEntry){
   pending??=intention(Math.min(4,cb.target-minProtected));
   if(pending.size>cb.target-minProtected)pending=null;
+  if(pending&&!clearEntry(pending.origin)){
+   nextEntry=simTime+.52;pending=null
+  }
   if(pending&&pending.size<=left&&cb.budget>=pending.size&&admit(pending,false)){
+   nextEntry=simTime+1.1+rngBehav()*2.1;
    crowdBudget.consume(marketId,pending.size);pending=null;
   }
  }
@@ -638,7 +712,7 @@ const centralGain=market.resolveCentralGain(lightParam);
 market.applyVisualState(openAlpha,centralGain,lodTier,simTime);
 
 if(openAlpha<=.005&&!isOpen){
-initial=false;
+initial=false;nextEntry=0;
 for(const v of visitorOwners)if(v.ag.active){activate(v.ag,false);v.gateState="INACTIVE";v.route=null;v.itinerary=v.groupMembers=null}
 if(staffed){
  for(const v of vendorOwners)activate(v.ag,false);
@@ -675,6 +749,9 @@ if(!inView){
 pool.reset();pool.end();
 return;
 }
+/* แสงสะท้อนจากทางเดินเฉพาะวัสดุผู้ฅนตลาด */
+pool.style.emissive.setRGB(.036,.033,.028);
+pool.style.emissiveIntensity=centralGain;
 pool.begin(camArg||null);
 for(let i=0;i<owners.length;i++){
 const ow=owners[i];
