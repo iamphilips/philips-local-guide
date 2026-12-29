@@ -48,10 +48,11 @@ return items[items.length-1];
 /* ขอบเขตเรขาคณิตท้องถิ่นจริงของโครงสร้างร้านค้า 6 แบบ (รวมหลังคา ร่ม ด้ามรถเข็น สินค้า ก้อม และพื้นที่พ่อค้าแม่ค้า พร้อมออฟเซ็ตไม่สมมาตร) */
 function structBounds(struct,row,faceDir){
 if(struct==="tent"){
-const hw=row==="center"?.20:.22,hl=row==="center"?.21:.22;
+const hw=row==="center"?.205:.22,hl=row==="center"?.21:.215;
 return{cx:0,cz:0,hw,hl,physHw:hw,physHl:hl};
 }
-if(struct==="umbrella")return{cx:0,cz:0,hw:.24,hl:.24,physHw:.20,physHl:.16};
+/* ร่มแม่ค้าขนาดใหญ่ (เส้นผ่านศูนย์กลาง 1.28 เท่าความยาวโต๊ะ เสาตั้งหลังโต๊ะไม่ทะลุแผ่นโต๊ะ) แยกกรอบร่มด้านบนออกจากสิ่งกีดขวางระดับพื้น */
+if(struct==="umbrella")return{cx:-.045*faceDir,cz:0,hw:.23,hl:.215,physHw:.175,physHl:.175};
 if(struct==="cart")return{cx:-.035*faceDir,cz:.019,hw:.165,hl:.209,physHw:.165,physHl:.209};
 if(struct==="tarp")return{cx:-.005*faceDir,cz:0,hw:.205,hl:.19,physHw:.205,physHl:.19};
 if(struct==="rack")return{cx:-.05*faceDir,cz:0,hw:.15,hl:.19,physHw:.15,physHl:.19};
@@ -179,36 +180,42 @@ const cs=Math.cos(st.yaw),sn=Math.sin(st.yaw);
 const wp=xform(st.x,st.y,st.z,cs,sn,b.cx,0,b.cz);
 return{x:wp[0],z:wp[2],hw:b.hw,hl:b.hl,physHw:b.physHw,physHl:b.physHl,rx:st.rx,rz:st.rz,tx:st.tx,tz:st.tz,u:st.u,lat:st.lat,tag:"stall",stall:st};
 };
-/* จองพื้นที่บ้านบอล (เฉพาะหัวหรือท้ายตลาด กินโควตา 4 ล็อก รวมเสาไฟ 4 มุมและเขตทางเข้าจริง) */
-let ballPit=null;
+/* จองพื้นที่บ้านลมขยาย 1.9 เท่า (ตรวจพื้นที่จริงที่หัวหรือท้ายตลาดก่อนสร้าง ไม่ย่อขนาดและไม่ขยายขอบเขตตลาด) */
+let ballPit=null,playgroundOmittedReason=null;
+const BP_SCALE=1.9,BP_SIZE=.86*BP_SCALE,BP_RADIUS=.072*BP_SCALE,BP_HALF=.5*BP_SIZE,BP_OUTER=BP_HALF+.03;
+const corridorHalf=edgeOff+.23;
 const wantBallPit=typeof p.testBallPit==="boolean"?p.testBallPit:(cfg.ballPitMax>0&&rngLayout()<bpProb);
 if(wantBallPit&&slotBudget>=30){
 const endChoice=typeof p.testBallPitEnd==="number"?(p.testBallPitEnd?1:0):(rngLayout()<.5?0:1);
 const tryEnds=endChoice===0?[0,1]:[1,0];
+const bpTheme=p.testBallPitTheme==="space_adventure"||p.testBallPitTheme==="rainbow_castle"?p.testBallPitTheme:(rngColor()<.5?"space_adventure":"rainbow_castle");
+if(BP_OUTER>corridorHalf+.01){
+playgroundOmittedReason="corridor_too_narrow_for_1.9x";
+}else{
 for(const endIdx of tryEnds){
-const uBp=endIdx===0?.058:.942;
-const sideBp=typeof p.testBallPitSide==="number"?(p.testBallPitSide<0?-1:1):(rngLayout()<.5?-1:1);
+const uBp=endIdx===0?(BP_OUTER+.18)/totalLen:1-(BP_OUTER+.18)/totalLen;
 const pt=sampleAt(uBp,new THREE.Vector3);
 const tg=tangentAt(uBp,new THREE.Vector3);
-const yaw=Math.atan2(tg.x,tg.z);
-const rx=tg.z,rz=-tg.x;
-const bx=pt.x+rx*(sideBp*.42),bz=pt.z+rz*(sideBp*.42);
-const bpBox={x:bx,z:bz,hw:.495,hl:.495,physHw:.495,physHl:.495,rx,rz,tx:tg.x,tz:tg.z,u:uBp,lat:sideBp*.42,tag:"ball_pit"};
-if(fitsFootprint(bpBox,.015)){
+/* หมุนแกน +X ของบ้านลมให้หันเข้าด้านในตลาดตามแนวถนน (หัวหัน +tg, ท้ายหัน -tg) เพื่อให้สไลด์ซ้าย 85% / ปีนขวา 15% คงที่ทั้งสองปลาย */
+const roadYaw=Math.atan2(tg.x,tg.z);
+const bpYaw=roadYaw+(endIdx===0?-.5*Math.PI:.5*Math.PI);
+const bpCs=Math.cos(bpYaw),bpSn=Math.sin(bpYaw);
+const bpRx=bpCs,bpRz=-bpSn,bpTx=bpSn,bpTz=bpCs;
+const bx=pt.x,bz=pt.z;
+const bpBox={x:bx,z:bz,hw:BP_OUTER,hl:BP_OUTER,physHw:BP_OUTER,physHl:BP_OUTER,rx:bpRx,rz:bpRz,tx:bpTx,tz:bpTz,u:uBp,lat:0,tag:"ball_pit"};
+const ex=bx+bpRx*(BP_HALF+.22),ez=bz+bpRz*(BP_HALF+.22);
+const entryBox={x:ex,z:ez,hw:.20,hl:.42,physHw:.20,physHl:.42,rx:bpRx,rz:bpRz,tx:bpTx,tz:bpTz,u:uBp+(endIdx===0?1:-1)*(BP_HALF+.22)/totalLen,lat:0,tag:"bp_entry"};
+if(uBp>.02&&uBp<.98&&fitsFootprint(bpBox,.015)){
 const by=groundY(bx,bz);
-const bpFace=-sideBp;
-const ex=bx+rx*(bpFace*.59),ez=bz+rz*(bpFace*.59);
-const entryBox={x:ex,z:ez,hw:.095,hl:.22,physHw:.095,physHl:.22,rx,rz,tx:tg.x,tz:tg.z,u:uBp,lat:sideBp*.42+bpFace*.59,tag:"bp_entry"};
-ballPit={end:endIdx===0?"head":"tail",u:uBp,side:sideBp,lat:sideBp*.42,x:bx,y:by,z:bz,yaw,rx,rz,tx:tg.x,tz:tg.z,size:.86,radius:.072,slotsConsumed:4,box:bpBox,entryBox};
-/* บันทึกทั้งตัวบ้านบอลและเขตทางเข้าจริงไว้ใน occupied เพื่อกันไม่ให้เรขาคณิตแผงใดมาขวาง */
+ballPit={end:endIdx===0?"head":"tail",u:uBp,side:0,lat:0,x:bx,y:by,z:bz,yaw:bpYaw,rx:bpRx,rz:bpRz,tx:bpTx,tz:bpTz,size:BP_SIZE,radius:BP_RADIUS,scale:BP_SCALE,theme:bpTheme,slotsConsumed:4,footprintSlotsEst:+(4*BP_SCALE*BP_SCALE).toFixed(2),box:bpBox,entryBox};
 occupied.push(bpBox,entryBox);
 for(const c of candidates){
-const du=Math.abs(c.u-uBp)*totalLen;
-const sameSide=(c.row==="left"&&sideBp<0)||(c.row==="right"&&sideBp>0)||c.row==="center";
-if((sameSide&&du<.72)||!obbSeparated(c,bpBox,.015)||!obbSeparated(c,entryBox,.008))c.used=!0;
+if(!obbSeparated(c,bpBox,.02)||!obbSeparated(c,entryBox,.015))c.used=!0;
 }
 break;
 }
+}
+if(!ballPit)playgroundOmittedReason="no_valid_end_clearance";
 }
 }
 /* จัดสรรโควตาซ้าย-ขวาสมดุลและกระจายแถวกลางเมื่อมีงบ (40/50) */
@@ -293,21 +300,21 @@ const CATALOG=[
 {group:"food",product:"fried",weight:1.1,structs:["tent","cart","umbrella"]},
 {group:"food",product:"noodles",weight:1.0,structs:["tent","cart"]},
 {group:"local_produce",product:"tarp_veg",weight:1.1,structs:["tarp"]},
-{group:"local_produce",product:"fruit",weight:1.1,structs:["umbrella","table","tarp"]},
-{group:"local_produce",product:"fresh_fish",weight:.8,structs:["tarp","umbrella","table"]},
-{group:"local_produce",product:"eggs",weight:.8,structs:["table","umbrella","tent"]},
-{group:"snacks",product:"local_sweets",weight:1.0,structs:["table","umbrella","tent"]},
-{group:"snacks",product:"popcorn",weight:.8,structs:["cart","tent","table"]},
-{group:"snacks",product:"roti",weight:.9,structs:["cart","tent"]},
-{group:"drinks",product:"herbal_drink",weight:1.0,structs:["umbrella","table","cart"]},
-{group:"drinks",product:"coconut",weight:.9,structs:["umbrella","table","tarp"]},
-{group:"clothing",product:"clothes",weight:1.3,structs:["rack","tent"]},
-{group:"clothing",product:"shoes",weight:1.0,structs:["tarp","table","tent"]},
-{group:"community",product:"woven_bamboo",weight:.9,structs:["tarp","tent","table"]},
-{group:"community",product:"flowers",weight:.9,structs:["umbrella","tarp","table"]},
+{group:"local_produce",product:"fruit",weight:1.1,structs:["tent","umbrella","table","tarp"]},
+{group:"local_produce",product:"fresh_fish",weight:.8,structs:["tent","umbrella","tarp","table"]},
+{group:"local_produce",product:"eggs",weight:.8,structs:["tent","table","umbrella"]},
+{group:"snacks",product:"local_sweets",weight:1.0,structs:["tent","table","umbrella"]},
+{group:"snacks",product:"popcorn",weight:.8,structs:["tent","cart","table"]},
+{group:"snacks",product:"roti",weight:.9,structs:["tent","cart"]},
+{group:"drinks",product:"herbal_drink",weight:1.0,structs:["tent","umbrella","table","cart"]},
+{group:"drinks",product:"coconut",weight:.9,structs:["tent","umbrella","table","tarp"]},
+{group:"clothing",product:"clothes",weight:1.3,structs:["tent","rack"]},
+{group:"clothing",product:"shoes",weight:1.0,structs:["tent","tarp","table"]},
+{group:"community",product:"woven_bamboo",weight:.9,structs:["tent","tarp","table"]},
+{group:"community",product:"flowers",weight:.9,structs:["tent","umbrella","tarp","table"]},
 {group:"community",product:"household",weight:.9,structs:["tent","table"]},
-{group:"community",product:"plants",weight:.8,structs:["tarp","table"]},
-{group:"toys",product:"balloons_toys",weight:.9,structs:["umbrella","cart","table"]}
+{group:"community",product:"plants",weight:.8,structs:["tent","tarp","table"]},
+{group:"toys",product:"balloons_toys",weight:.9,structs:["tent","umbrella","cart","table"]}
 ];
 const GROUPS=["food","local_produce","snacks","drinks","clothing","community","toys"];
 const zoneOrder=shuffle(rngMerch,GROUPS);
@@ -368,8 +375,35 @@ toys:Math.max(2,Math.round(selectedStalls.length*.10))
 };
 const byGroup={};
 for(const g of GROUPS)byGroup[g]=CATALOG.filter(c=>c.group===g);
+/* คำนวณเป้าสัดส่วนโครงสร้างถนนคนเดิน (เต็นท์ 70%, ร่ม 15%, โต๊ะเปิด 5%, ผ้าใบพื้น 3%, รถเข็น 5%, ราวผ้า 2%) ด้วยวิธี Largest Remainder */
+const STRUCT_PCT={tent:70,umbrella:15,table:5,tarp:3,cart:5,rack:2};
+const STRUCT_KEYS=["tent","umbrella","table","tarp","cart","rack"];
+const structTarget={};
+{
+const N=selectedStalls.length;
+const rems=[];
+let sumFloor=0;
+for(const k of STRUCT_KEYS){
+const exact=N*STRUCT_PCT[k]/100,fl=Math.floor(exact);
+structTarget[k]=fl;sumFloor+=fl;rems.push({k,r:exact-fl});
+}
+rems.sort((a,b)=>b.r-a.r);
+for(let i=0;i<N-sumFloor;i++)structTarget[rems[i%rems.length].k]++;
+}
+const structRemain={...structTarget};
+structRemain.cart=Math.max(0,structRemain.cart-iceCreamStalls.length);
+/* จัดลำดับแผงให้วางแถวริมซ้าย-ขวา (เน้นเต็นท์นำสายตา) ก่อนแถวกลาง */
+selectedStalls.sort((a,b)=>(a.row==="center"?1:0)-(b.row==="center"?1:0)||a.u-b.u);
 const tryFitStructOn=(st,structs,ignoreBox)=>{
-const ordered=shuffle(rngMerch,structs);
+const ordered=structs.slice().sort((a,b)=>{
+const ra=structRemain[a]||0,rb=structRemain[b]||0;
+const ba=(st.row!=="center"&&a==="tent"&&ra>0)?2:0;
+const bb=(st.row!=="center"&&b==="tent"&&rb>0)?2:0;
+if(bb!==ba)return bb-ba;
+if((rb>0)!==(ra>0))return(rb>0?1:0)-(ra>0?1:0);
+if(rb!==ra)return rb-ra;
+return(a==="tent"?-1:b==="tent"?1:0);
+});
 for(let i=0;i<ordered.length;i++){
 const sc=ordered[i];
 const box=makeStallBox(st,sc);
@@ -402,6 +436,7 @@ if(fit)chosenItem=altItems[a];
 if(fit){
 commitStallBox(st,fit.box);
 st.group=g;st.product=chosenItem.product;st.struct=fit.struct;
+if(structRemain[fit.struct]>0)structRemain[fit.struct]--;
 groupCounts[g]++;
 continue;
 }
@@ -416,6 +451,7 @@ if(f2){
 dropStall(st);
 ac.used=!0;ac.box=f2.box;ac.hw=f2.box.hw;ac.hl=f2.box.hl;
 ac.group=g;ac.product=item.product;ac.struct=f2.struct;
+if(structRemain[f2.struct]>0)structRemain[f2.struct]--;
 occupied.push(f2.box);
 selectedStalls[si]=ac;
 groupCounts[g]++;
@@ -571,17 +607,18 @@ for(let k=-1;k<=1;k++)pushLocal(unitBox,ox,oy,oz,cs,sn,yaw,tx,ty+.028,k*.26*td,.
 for(const st of finalStalls){
 const ox=st.x,oy=st.y,oz=st.z,yaw=st.yaw,cs=Math.cos(yaw),sn=Math.sin(yaw);
 const faceDir=-st.side;
-const W=st.row==="center"?.40:.44,D=st.row==="center"?.42:.44;
+const W=st.row==="center"?.41:.44,D=st.row==="center"?.42:.43;
 const hw=.5*W,hd=.5*D;
-let vendorSeated=!1,vendorLocalX=-faceDir*.14;
+let vendorSeated=!1,vendorLocalX=-faceDir*.14,vendorLocalZ=(rngBehav()-.5)*.08;
 if(st.struct==="tent"){
-const H=.42+.04*rngColor(),roofH=.21+.05*rngColor(),flap=.05;
-const palette=rngColor()<.5?pick(rngColor,DUAL_TENTS):(()=>{const c=pick(rngColor,SOLID_TENTS);return[c,c,c,c]})();
-for(const sx of[-1,1])for(const sz of[-1,1])pushLocal(unitBox,ox,oy,oz,cs,sn,yaw,sx*(hw-.018),.5*H,sz*(hd-.018),.020,H,.020,0x333a42);
-pushLocal(unitBox,ox,oy,oz,cs,sn,yaw,0,H,hd-.018,W-.02,.016,.016,0x475359);
-pushLocal(unitBox,ox,oy,oz,cs,sn,yaw,0,H,.018-hd,W-.02,.016,.016,0x475359);
-pushLocal(unitBox,ox,oy,oz,cs,sn,yaw,hw-.018,H,0,.016,.016,D-.02,0x475359);
-pushLocal(unitBox,ox,oy,oz,cs,sn,yaw,.018-hw,H,0,.016,.016,D-.02,0x475359);
+/* คืนสัดส่วนและรูปทรงเต็นท์ผ้าใบรุ่นแรก (ขาบาง 4 มุม คานบน 4 ด้าน หลังคาปิรามิดหลากสี + ชายผ้าใบ โต๊ะขาโปร่ง 4 ขา) */
+const H=.42+.04*rngColor(),roofH=.22+.05*rngColor(),flap=.055;
+const palette=rngColor()<.52?pick(rngColor,DUAL_TENTS):(()=>{const c=pick(rngColor,SOLID_TENTS);return[c,c,c,c]})();
+for(const sx of[-1,1])for(const sz of[-1,1])pushLocal(unitBox,ox,oy,oz,cs,sn,yaw,sx*(hw-.02),.5*H,sz*(hd-.02),.022,H,.022,0x333a42);
+pushLocal(unitBox,ox,oy,oz,cs,sn,yaw,0,H,hd-.02,W-.02,.018,.018,0x475359);
+pushLocal(unitBox,ox,oy,oz,cs,sn,yaw,0,H,.02-hd,W-.02,.018,.018,0x475359);
+pushLocal(unitBox,ox,oy,oz,cs,sn,yaw,hw-.02,H,0,.018,.018,D-.02,0x475359);
+pushLocal(unitBox,ox,oy,oz,cs,sn,yaw,.02-hw,H,0,.018,.018,D-.02,0x475359);
 pushLocal(unitBox,ox,oy,oz,cs,sn,yaw,0,H,0,W-.04,.014,.014,0x334155);
 const apex=xform(ox,oy,oz,cs,sn,0,H+roofH,0);
 const crn=[xform(ox,oy,oz,cs,sn,-hw,H,-hd),xform(ox,oy,oz,cs,sn,hw,H,-hd),xform(ox,oy,oz,cs,sn,hw,H,hd),xform(ox,oy,oz,cs,sn,-hw,H,hd)];
@@ -595,38 +632,56 @@ const bx=k===0||k===1?hw:-hw,bz=k===0?-hd:k===1||k===2?hd:-hd;
 quad(ox,oy,oz,cs,sn,[ax,H,az],[bx,H,bz],[bx,H-flap,bz],[ax,H-flap,az],col);
 quad(ox,oy,oz,cs,sn,[bx,H,bz],[ax,H,az],[ax,H-flap,az],[bx,H-flap,bz],col);
 }
-const tx=faceDir*.09,tw=.44*W,td=.76*D,ty=.165;
-pushLocal(unitBox,ox,oy,oz,cs,sn,yaw,tx,ty,0,tw,.022,td,pick(rngColor,WOOD_COLORS));
-for(const sx of[-1,1])for(const sz of[-1,1])pushLocal(unitBox,ox,oy,oz,cs,sn,yaw,tx+sx*.42*tw,.5*ty,sz*.42*td,.015,ty,.015,0x64748b);
-addMerchandise(st,ox,oy,oz,cs,sn,yaw,tx,ty+.012,tw,td);
+const tx=faceDir*(.22*hw),tw=.42*W,td=.76*D,ty=.17;
+pushLocal(unitBox,ox,oy,oz,cs,sn,yaw,tx,ty,0,tw,.025,td,pick(rngColor,WOOD_COLORS));
+for(const sx of[-1,1])for(const sz of[-1,1])pushLocal(unitBox,ox,oy,oz,cs,sn,yaw,tx+sx*.42*tw,.5*ty,sz*.42*td,.016,ty,.016,0x64748b);
+addMerchandise(st,ox,oy,oz,cs,sn,yaw,tx,ty+.013,tw,td);
 pushLocal(unitBox,ox,oy,oz,cs,sn,yaw,0,H-.03,0,.007,.06,.007,0x111827,0,0,cablePos,cableCol);
 pushLocal(unitCyl,ox,oy,oz,cs,sn,yaw,0,H-.062,0,.022,.018,.022,0x1f2937,0,0,cablePos,cableCol);
 pushLocal(unitIco,ox,oy,oz,cs,sn,yaw,0,H-.084,0,.038,.042,.038,WARM_BULB,0,0,bulbPos,bulbCol);
-glowLocalPts.push({x:ox,y:oy+.025,z:oz,r:1.05*Math.max(W,D)});
+glowLocalPts.push({x:ox,y:oy+.025,z:oz,r:1.12*Math.max(W,D)});
 }else if(st.struct==="umbrella"){
-const H=.44,rad=.24;
-const multi=rngColor()<.6,baseCol=pick(rngColor,SOLID_TENTS);
-pushLocal(unitCyl,ox,oy,oz,cs,sn,yaw,0,.5*H,0,.020,H,.020,0x475359);
-const apex=xform(ox,oy,oz,cs,sn,0,H+.12,0);
-for(let k=0;k<6;k++){
-const a0=k*Math.PI/3,a1=(k+1)*Math.PI/3;
-const p0=xform(ox,oy,oz,cs,sn,Math.cos(a0)*rad,H,Math.sin(a0)*rad);
-const p1=xform(ox,oy,oz,cs,sn,Math.cos(a1)*rad,H,Math.sin(a1)*rad);
-const col=multi?UMB_RAINBOW[k]:k%2?0xe8ecfa:baseCol;
+/* ร่มแม่ค้าตลาดแบบดั้งเดิม 8 กลีบ เส้นผ่านศูนย์กลาง 1.28 เท่าความยาวโต๊ะ เสาตรงอยู่หลังโต๊ะไม่ทะลุแผ่นโต๊ะหรือตัวแม่ค้า */
+const ty=.16,tw=.22,td=.34,tx=faceDir*.04;
+const poleX=tx-faceDir*(.5*tw+.028),poleZ=0;
+const H=.45,rad=.215;
+const patRoll=rngColor();
+const UMB_PATTERNS=[
+[0xd6363a,0xd6363a,0xd6363a,0xd6363a,0xd6363a,0xd6363a,0xd6363a,0xd6363a],
+[0x2d8a4e,0x2d8a4e,0x2d8a4e,0x2d8a4e,0x2d8a4e,0x2d8a4e,0x2d8a4e,0x2d8a4e],
+[0x235998,0x235998,0x235998,0x235998,0x235998,0x235998,0x235998,0x235998],
+[0xd6363a,0x235998,0xd6363a,0x235998,0xd6363a,0x235998,0xd6363a,0x235998],
+[0x2d8a4e,0xe8ece2,0x2d8a4e,0xe8ece2,0x2d8a4e,0xe8ece2,0x2d8a4e,0xe8ece2],
+[0xd6363a,0xeab518,0xd6363a,0xeab518,0xd6363a,0xeab518,0xd6363a,0xeab518],
+[0xd6363a,0xeab518,0x2d8a4e,0x235998,0xea6424,0xd93b78,0x388e6e,0xe8ece2]
+];
+const upat=UMB_PATTERNS[Math.floor(patRoll*UMB_PATTERNS.length)%UMB_PATTERNS.length];
+const pWorld=xform(ox,oy,oz,cs,sn,poleX,0,poleZ);
+const pBaseDy=groundY(pWorld[0],pWorld[2])-oy;
+pushLocal(unitCyl,ox,oy,oz,cs,sn,yaw,poleX,pBaseDy+.016,poleZ,.068,.032,.068,0x334155);
+pushLocal(unitCyl,ox,oy,oz,cs,sn,yaw,poleX,pBaseDy+.5*(H+.10-pBaseDy),poleZ,.020,H+.10-pBaseDy,.020,0x475359);
+const apex=xform(ox,oy,oz,cs,sn,poleX,H+.10,poleZ);
+for(let k=0;k<8;k++){
+const a0=k*Math.PI/4,a1=(k+1)*Math.PI/4;
+const p0=xform(ox,oy,oz,cs,sn,poleX+Math.cos(a0)*rad,H,poleZ+Math.sin(a0)*rad);
+const p1=xform(ox,oy,oz,cs,sn,poleX+Math.cos(a1)*rad,H,poleZ+Math.sin(a1)*rad);
+const col=upat[k];
 tri(apex[0],apex[1],apex[2],p1[0],p1[1],p1[2],p0[0],p0[1],p0[2],col);
 tri(apex[0],apex[1],apex[2],p0[0],p0[1],p0[2],p1[0],p1[1],p1[2],col);
 tri(apex[0],apex[1],apex[2],p1[0],p1[1],p1[2],p0[0],p0[1],p0[2],col,coarsePos,coarseCol);
 }
-const ty=.155,tw=.24,td=.32;
-pushLocal(unitBox,ox,oy,oz,cs,sn,yaw,0,ty,0,tw,.020,td,pick(rngColor,WOOD_COLORS));
-for(const sx of[-1,1])for(const sz of[-1,1])pushLocal(unitBox,ox,oy,oz,cs,sn,yaw,sx*.42*tw,.5*ty,sz*.42*td,.014,ty,.014,0x64748b);
-addMerchandise(st,ox,oy,oz,cs,sn,yaw,0,ty+.010,tw,td);
-const lx=faceDir*.075;
-pushLocal(unitBox,ox,oy,oz,cs,sn,yaw,.5*lx,H-.01,0,Math.abs(lx),.010,.010,0x334155,0,0,cablePos,cableCol);
-pushLocal(unitBox,ox,oy,oz,cs,sn,yaw,lx,H-.032,0,.006,.044,.006,0x111827,0,0,cablePos,cableCol);
-pushLocal(unitCyl,ox,oy,oz,cs,sn,yaw,lx,H-.056,0,.018,.014,.018,0x1f2937,0,0,cablePos,cableCol);
-pushLocal(unitIco,ox,oy,oz,cs,sn,yaw,lx,H-.074,0,.032,.036,.032,WARM_BULB,0,0,bulbPos,bulbCol);
-glowLocalPts.push({x:ox,y:oy+.025,z:oz,r:.92*Math.max(W,D)});
+/* โต๊ะขาโปร่ง 4 ขา + สินค้า + พ่อค้าแม่ค้ายืนข้างเสาไม่ทับกัน */
+pushLocal(unitBox,ox,oy,oz,cs,sn,yaw,tx,ty,0,tw,.022,td,pick(rngColor,WOOD_COLORS));
+for(const sx of[-1,1])for(const sz of[-1,1])pushLocal(unitBox,ox,oy,oz,cs,sn,yaw,tx+sx*.42*tw,.5*ty,sz*.42*td,.015,ty,.015,0x64748b);
+addMerchandise(st,ox,oy,oz,cs,sn,yaw,tx,ty+.011,tw,td);
+vendorLocalX=poleX-faceDir*.07;vendorLocalZ=(rngBehav()<.5?1:-1)*.085;
+/* สายไฟห้อยจากโครงซี่ร่มด้านในเหนือโต๊ะ (เยื้องจากเสา ไม่ลอยกลางอากาศ) */
+const ribX=poleX+faceDir*.11,ribY=H+.042;
+pushLocal(unitBox,ox,oy,oz,cs,sn,yaw,.5*(poleX+ribX),H+.055,0,Math.abs(ribX-poleX),.010,.010,0x334155,0,0,cablePos,cableCol);
+pushLocal(unitBox,ox,oy,oz,cs,sn,yaw,ribX,ribY-.032,0,.006,.064,.006,0x111827,0,0,cablePos,cableCol);
+pushLocal(unitCyl,ox,oy,oz,cs,sn,yaw,ribX,ribY-.068,0,.018,.014,.018,0x1f2937,0,0,cablePos,cableCol);
+pushLocal(unitIco,ox,oy,oz,cs,sn,yaw,ribX,ribY-.088,0,.034,.038,.034,WARM_BULB,0,0,bulbPos,bulbCol);
+glowLocalPts.push({x:ox+cs*tx,y:oy+.025,z:oz-sn*tx,r:1.05*Math.max(W,D)});
 }else if(st.struct==="table"){
 const ty=.165,tw=.26,td=.38;
 pushLocal(unitBox,ox,oy,oz,cs,sn,yaw,0,ty,0,tw,.022,td,pick(rngColor,WOOD_COLORS));
@@ -676,76 +731,94 @@ pushLocal(unitBox,ox,oy,oz,cs,sn,yaw,faceDir*.04,.36,0,.04,.010,.010,0x1f2937,0,
 pushLocal(unitIco,ox,oy,oz,cs,sn,yaw,faceDir*.065,.345,0,.028,.030,.028,WARM_BULB,0,0,bulbPos,bulbCol);
 glowLocalPts.push({x:ox,y:oy+.025,z:oz,r:.80*Math.max(W,D)});
 }
-const vp=xform(ox,oy,oz,cs,sn,vendorLocalX,0,(rngBehav()-.5)*.08);
+const vp=xform(ox,oy,oz,cs,sn,vendorLocalX,0,vendorLocalZ);
 vendorSpots.push({x:vp[0],y:oy,z:vp[2],yaw:yaw+(faceDir>0?.5*Math.PI:-.5*Math.PI),isBBQ:st.product==="grilled",seated:vendorSeated,stall:st});
 const sp=xform(ox,oy,oz,cs,sn,faceDir*(hw+.17),0,0);
 shopSpots.push({x:sp[0],z:sp[2],faceYaw:yaw+(faceDir>0?-.5*Math.PI:.5*Math.PI)});
 }
-/* เสาไฟไม้ริมทางและราวไฟประดับตลอดแนวถนนคนเดิน */
-for(let i=0;i<=nSteps;i++){
-const u=.02+.96*(i/nSteps);
-const pt=sampleAt(u,new THREE.Vector3),tg=tangentAt(u,new THREE.Vector3);
-const yaw=Math.atan2(tg.x,tg.z),cs=Math.cos(yaw),sn=Math.sin(yaw),rx=tg.z,rz=-tg.x;
-for(const lo of[-.31*rwScale,.31*rwScale]){
-const lx=pt.x+rx*lo,lz=pt.z+rz*lo;
-pushGeo(unitBox,lx,groundY(lx,lz)+.64,lz,.03,.03,.03,0xfff6d8,yaw,0,0,bulbPos,bulbCol);
-}
-if(i%3===0){
-for(const side of[-1,1]){
-const px=pt.x+rx*(side*(edgeOff+.28)),pz=pt.z+rz*(side*(edgeOff+.28)),py=groundY(px,pz),fDir=-side;
-pushLocal(unitBox,px,py,pz,cs,sn,yaw,0,.46,0,.040,.92,.040,0x5c3d2e);
-pushLocal(unitBox,px,py,pz,cs,sn,yaw,.12*fDir,.86,0,.26,.030,.030,0x5c3d2e);
-pushLocal(unitBox,px,py,pz,cs,sn,yaw,.06*fDir,.64,0,.085,.068,.014,0xeab518);
-pushLocal(unitBox,px,py,pz,cs,sn,yaw,.22*fDir,.82,0,.052,.042,.052,0xffeaa0,0,0,bulbPos,bulbCol);
-}
-}
-}
-/* 4. สร้างบ้านบอลเป่าลม (มุมโค้ง สไลเดอร์ซ้าย 85% + ทางปีนขวา 15% เมื่อมองจากทางเข้าเสมอทุกทิศ) */
+/* ลบโคมไฟถนนสาธารณะที่ระบบตลาดสร้างขึ้นออกทั้งหมด คงไว้เฉพาะไฟร้านค้าและไฟ 4 มุมบ้านลม */
+/* 4. สร้างบ้านลมเป่าลมขนาด 1.9 เท่าแบบ Inflated Rounded Geometry มีเฉพาะธีมอวกาศและปราสาทสายรุ้ง (สไลเดอร์ซ้าย 85% + ปีนขวา 15%) */
 let bpData=null;
 if(ballPit){
 const bx=ballPit.x,by=ballPit.y,bz=ballPit.z,yaw=ballPit.yaw,cs=Math.cos(yaw),sn=Math.sin(yaw);
-const S=ballPit.size,hS=.5*S,cr=ballPit.radius,wallH=.18,wallT=.07;
-const bpFace=-ballPit.side;
-const rightSign=bpFace;
-pushLocal(unitBox,bx,by,bz,cs,sn,yaw,0,.025,0,S-.06,.05,S-.06,0x38bdf8,0,0,bpWallPos,bpWallCol);
-pushLocal(unitBox,bx,by,bz,cs,sn,yaw,0,.09,0,S,.18,S,0x38bdf8,0,0,coarsePos,coarseCol);
-const wallCols=[0xef4444,0xfacc15,0x3b82f6,0x22c55e];
-pushLocal(unitBox,bx,by,bz,cs,sn,yaw,0,.5*wallH,-(hS-.5*wallT),S-2*cr,wallH,wallT,wallCols[0],0,0,bpWallPos,bpWallCol);
-pushLocal(unitBox,bx,by,bz,cs,sn,yaw,0,.5*wallH,hS-.5*wallT,S-2*cr,wallH,wallT,wallCols[1],0,0,bpWallPos,bpWallCol);
-pushLocal(unitBox,bx,by,bz,cs,sn,yaw,-bpFace*(hS-.5*wallT),.5*wallH,0,wallT,wallH,S-2*cr,wallCols[2],0,0,bpWallPos,bpWallCol);
-for(const sz of[-.27,.27])pushLocal(unitBox,bx,by,bz,cs,sn,yaw,bpFace*(hS-.5*wallT),.5*wallH,sz,wallT,wallH,.22,wallCols[3],0,0,bpWallPos,bpWallCol);
-for(const sx of[-1,1])for(const sz of[-1,1]){
-pushLocal(unitCyl,bx,by,bz,cs,sn,yaw,sx*(hS-cr),.5*wallH,sz*(hS-cr),2*cr,wallH,2*cr,0xf97316,0,0,bpWallPos,bpWallCol);
+const sc=ballPit.scale,S=ballPit.size,hS=.5*S,cr=ballPit.radius;
+const floorT=.05*sc,wallH=.18*sc,wallT=.075*sc,towerH=.42*sc;
+const bpFace=1,rightSign=1;
+const isSpace=ballPit.theme==="space_adventure";
+const pal=isSpace?{floor:0x1e3a8a,w0:0x2563eb,w1:0x06b6d4,w2:0x7c3aed,w3:0x38bdf8,tower:0x4f46e5,cap:0xfacc15,slide:0x22d3ee,climb:0xf59e0b,deck:0x312e81,seam:0x93c5fd}:{floor:0x38bdf8,w0:0xef4444,w1:0xfacc15,w2:0x3b82f6,w3:0x22c55e,tower:0xec4899,cap:0xfacc15,slide:0xfacc15,climb:0xef4444,deck:0x2563eb,seam:0xfef08a};
+/* ฐานเป่าลมหนานุ่ม + ขอบโค้ง (ไม่เป็นกล่องเหลี่ยมคม) */
+pushLocal(unitBox,bx,by,bz,cs,sn,yaw,0,.5*floorT,0,S-1.4*cr,floorT,S-1.4*cr,pal.floor,0,0,bpWallPos,bpWallCol);
+pushLocal(unitBox,bx,by,bz,cs,sn,yaw,0,.5*wallH,0,S,wallH,S,pal.w0,0,0,coarsePos,coarseCol);
+/* ท่อผนังเป่าลมโค้งพอง 2 ชั้นพร้อมแถบรอยตะเข็บ */
+for(const layer of[0,1]){
+const ly=floorT*.55+layer*(wallH*.46),rTube=wallT*(layer===0?.62:.54);
+pushLocal(unitCyl,bx,by,bz,cs,sn,yaw,0,ly,-(hS-.5*wallT),rTube*2,S-2*cr,rTube*2,layer?pal.seam:pal.w0,0,.5*Math.PI,bpWallPos,bpWallCol);
+pushLocal(unitCyl,bx,by,bz,cs,sn,yaw,0,ly,hS-.5*wallT,rTube*2,S-2*cr,rTube*2,layer?pal.seam:pal.w1,0,.5*Math.PI,bpWallPos,bpWallCol);
+pushLocal(unitCyl,bx,by,bz,cs,sn,yaw,-(hS-.5*wallT),ly,0,rTube*2,S-2*cr,rTube*2,layer?pal.seam:pal.w2,.5*Math.PI,0,bpWallPos,bpWallCol);
+for(const sz of[-.27*sc,.27*sc])pushLocal(unitCyl,bx,by,bz,cs,sn,yaw,hS-.5*wallT,ly,sz,rTube*2,.22*sc,rTube*2,layer?pal.seam:pal.w3,.5*Math.PI,0,bpWallPos,bpWallCol);
 }
-const slideW=.64,slide85=.85*slideW,climb15=.15*slideW;
-const deckH=.36,backX=-bpFace*(hS-.16),frontX=bpFace*.08;
+/* เสาทรงกลมเป่าลม 4 มุมพร้อมยอดโค้ง */
+for(const sx of[-1,1])for(const sz of[-1,1]){
+const cx=sx*(hS-cr),cz=sz*(hS-cr);
+pushLocal(unitCyl,bx,by,bz,cs,sn,yaw,cx,.5*towerH,cz,2.05*cr,towerH,2.05*cr,pal.tower,0,0,bpWallPos,bpWallCol);
+pushLocal(unitIco,bx,by,bz,cs,sn,yaw,cx,towerH+.02*sc,cz,1.95*cr,1.35*cr,1.95*cr,pal.cap,0,0,bpWallPos,bpWallCol);
+}
+/* ของตกแต่งประจำธีม (รูปทรงเรขาคณิตสามัญ ไม่มีตัวละครลิขสิทธิ์หรือโลโก้) */
+if(isSpace){
+/* ธีมอวกาศ: จรวดสามัญบนเสาหลัง + ดาวเคราะห์วงแหวน + ดาวดวงเล็ก */
+const rx0=-(hS-cr),rz0=-(hS-cr);
+pushLocal(unitCyl,bx,by,bz,cs,sn,yaw,rx0,towerH+.12*sc,rz0,.09*sc,.18*sc,.09*sc,0xe2e8f0,0,0,bpWallPos,bpWallCol);
+pushLocal(unitCone,bx,by,bz,cs,sn,yaw,rx0,towerH+.25*sc,rz0,.095*sc,.10*sc,.095*sc,0xef4444,0,0,bpWallPos,bpWallCol);
+const px0=-(hS-cr),pz0=(hS-cr);
+pushLocal(unitIco,bx,by,bz,cs,sn,yaw,px0,towerH+.14*sc,pz0,.13*sc,.13*sc,.13*sc,0x38bdf8,0,0,bpWallPos,bpWallCol);
+pushLocal(unitCyl,bx,by,bz,cs,sn,yaw,px0,towerH+.14*sc,pz0,.24*sc,.016*sc,.24*sc,0xfacc15,.22,.18,bpWallPos,bpWallCol);
+for(const sz of[-.22*sc,0,.22*sc])pushLocal(unitIco,bx,by,bz,cs,sn,yaw,-(hS-.5*wallT),wallH+.08*sc,sz,.048*sc,.048*sc,.048*sc,0xfef08a,0,0,bpWallPos,bpWallCol);
+}else{
+/* ธีมปราสาทสายรุ้ง: ยอดหอคอยทรงกรวย + ซุ้มโค้งสายรุ้ง 5 สีเหนือทางเข้า */
+for(const sx of[-1,1])for(const sz of[-1,1]){
+pushLocal(unitCone,bx,by,bz,cs,sn,yaw,sx*(hS-cr),towerH+.14*sc,sz*(hS-cr),1.55*cr,.20*sc,1.55*cr,sz<0?0xef4444:0x3b82f6,0,0,bpWallPos,bpWallCol);
+}
+const rbCols=[0xef4444,0xf97316,0xfacc15,0x22c55e,0x3b82f6];
+for(let k=0;k<5;k++){
+const ang=-.62+k*.31;
+const az=Math.sin(ang)*(.24*sc),ay=wallH+.14*sc+Math.cos(ang)*(.14*sc);
+pushLocal(unitIco,bx,by,bz,cs,sn,yaw,hS-.5*wallT,ay,az,.085*sc,.09*sc,.105*sc,rbCols[k],0,0,bpWallPos,bpWallCol);
+}
+}
+/* สไลเดอร์กว้าง 85% ด้านซ้าย + ทางปีน 15% ด้านขวา (มองจากทางเข้า) พร้อมขอบข้างโค้งเป่าลม */
+const slideW=.64*sc,slide85=.85*slideW,climb15=.15*slideW;
+const deckH=.34*sc,backX=-(hS-.16*sc),frontX=.08*sc;
 const slideZCenter=-rightSign*.5*climb15,climbZCenter=rightSign*.5*slide85;
-pushLocal(unitBox,bx,by,bz,cs,sn,yaw,backX,.5*deckH,0,.20,deckH,slideW,0x2563eb,0,0,bpWallPos,bpWallCol);
-const slopeDx=frontX-backX,slopeDy=deckH-.06,slopeLen=Math.hypot(slopeDx,slopeDy);
+pushLocal(unitBox,bx,by,bz,cs,sn,yaw,backX,.5*deckH,0,.20*sc,deckH,slideW,pal.deck,0,0,bpWallPos,bpWallCol);
+pushLocal(unitCyl,bx,by,bz,cs,sn,yaw,backX,deckH,0,.07*sc,slideW,.07*sc,pal.seam,.5*Math.PI,0,bpWallPos,bpWallCol);
+const slopeDx=frontX-backX,slopeDy=deckH-floorT,slopeLen=Math.hypot(slopeDx,slopeDy);
 const slopeAng=Math.atan2(slopeDy,Math.abs(slopeDx));
-pushLocal(unitBox,bx,by,bz,cs,sn,yaw,.5*(backX+frontX),.5*(deckH+.06),slideZCenter,slopeLen,.04,slide85,0xfacc15,0,bpFace>0?-slopeAng:slopeAng,bpWallPos,bpWallCol);
+pushLocal(unitBox,bx,by,bz,cs,sn,yaw,.5*(backX+frontX),.5*(deckH+floorT),slideZCenter,slopeLen,.045*sc,slide85,pal.slide,0,-slopeAng,bpWallPos,bpWallCol);
+for(const bs of[-1,1])pushLocal(unitCyl,bx,by,bz,cs,sn,yaw,.5*(backX+frontX),.5*(deckH+floorT)+.03*sc,slideZCenter+bs*(.5*slide85),.032*sc,slopeLen,.032*sc,pal.seam,0,.5*Math.PI-slopeAng,bpWallPos,bpWallCol);
 const climbSteps=[];
 for(let k=0;k<4;k++){
 const f=(k+.5)/4;
-const sx=frontX+(backX-frontX)*f,sy=.06+(deckH-.06)*f;
+const sx=frontX+(backX-frontX)*f,sy=floorT+(deckH-floorT)*f;
 climbSteps.push({x:sx,y:sy,z:climbZCenter});
-pushLocal(unitBox,bx,by,bz,cs,sn,yaw,sx,sy-.012,climbZCenter,.055,.024,climb15,0xef4444,0,0,bpWallPos,bpWallCol);
+pushLocal(unitBox,bx,by,bz,cs,sn,yaw,sx,sy-.014*sc,climbZCenter,.055*sc,.026*sc,climb15,pal.climb,0,0,bpWallPos,bpWallCol);
 }
-const ballCols=[0xef4444,0x3b82f6,0xfacc15,0x22c55e,0xf97316,0xec4899];
+const ballCols=isSpace?[0x38bdf8,0x818cf8,0xfacc15,0x22d3ee,0xc084fc,0xf472b6]:[0xef4444,0x3b82f6,0xfacc15,0x22c55e,0xf97316,0xec4899];
 for(let k=0;k<32;k++){
-const lx=bpFace*(.02+.30*rngColor())+(rngColor()-.5)*.10;
-const lz=(rngColor()-.5)*(S-.22);
+const lx=.06*sc+(.34*sc)*rngColor()+(rngColor()-.5)*(.10*sc);
+const lz=(rngColor()-.5)*(S-.26*sc);
 const col=pick(rngColor,ballCols);
-pushLocal(unitIco,bx,by,bz,cs,sn,yaw,lx,.068+.018*rngColor(),lz,.055,.055,.055,col,0,0,bpBallNearP,bpBallNearC);
-if(k<14)pushLocal(unitIco,bx,by,bz,cs,sn,yaw,lx,.072,lz,.072,.072,.072,col,0,0,bpBallMidP,bpBallMidC);
+pushLocal(unitIco,bx,by,bz,cs,sn,yaw,lx,floorT+.022+.02*rngColor(),lz,.065,.065,.065,col,0,0,bpBallNearP,bpBallNearC);
+if(k<14)pushLocal(unitIco,bx,by,bz,cs,sn,yaw,lx,floorT+.028,lz,.082,.082,.082,col,0,0,bpBallMidP,bpBallMidC);
 }
+/* ไฟเสาเล็ก 4 มุมบ้านลม (ปรับพิกัดตามมุมขนาดใหม่ แต่คงขนาดหลอดเล็ก ไม่ใช่ไฟถนน) */
 for(const sx of[-1,1])for(const sz of[-1,1]){
-const px=sx*(hS+.045),pz=sz*(hS+.045);
-pushLocal(unitCyl,bx,by,bz,cs,sn,yaw,px,.32,pz,.018,.64,.018,0x334155);
-pushLocal(unitIco,bx,by,bz,cs,sn,yaw,px,.655,pz,.036,.038,.036,WARM_BULB,0,0,bulbPos,bulbCol);
+const px=sx*(hS+.025),pz=sz*(hS+.025);
+const poleH=.44*sc;
+pushLocal(unitCyl,bx,by,bz,cs,sn,yaw,px,.5*poleH,pz,.020,poleH,.020,0x334155);
+pushLocal(unitIco,bx,by,bz,cs,sn,yaw,px,poleH+.018,pz,.038,.040,.038,WARM_BULB,0,0,bulbPos,bulbCol);
 }
-glowLocalPts.push({x:bx,y:by+.025,z:bz,r:1.35*S});
-bpData={bx,by,bz,yaw,cs,sn,bpFace,rightSign,hS,deckH,backX,frontX,slideW,slide85,climb15,slideZCenter,climbZCenter,slopeAng,climbSteps};
+glowLocalPts.push({x:bx,y:by+.025,z:bz,r:1.15*S});
+bpData={bx,by,bz,yaw,cs,sn,bpFace,rightSign,hS,S,sc,floorT,wallH,deckH,backX,frontX,slideW,slide85,climb15,slideZCenter,climbZCenter,slopeAng,climbSteps,theme:ballPit.theme};
 }
 unitBox.dispose();unitCyl.dispose();unitCone.dispose();unitIco.dispose();
 const ownedGeos=[],ownedMats=[],ownedHoverables=[],ownedMeshes=new Set;
@@ -780,14 +853,44 @@ coarseMesh.userData={...reviewMeta};
 if(Array.isArray(p.hoverables)){p.hoverables.push(coarseMesh);ownedHoverables.push(coarseMesh);}
 }
 const bulbMesh=makeBatch(bulbPos,bulbCol,matBulb,8,"market-bulbs");
-/* ผนังบ้านบอลยืดหยุ่นเล็กน้อยบน GPU */
-const bounceUniforms={uTime:{value:0}};
+/* การยุบเด้งของพื้นและผนังบ้านลมบน GPU (7-10% ของความหนาพื้นเป่าลมตามจำนวนเด็กที่เล่นอยู่ภายในจริง 0-8 ฅน ฐานยึดติดพื้น) */
+const bpKidVecs=Array.from({length:8},()=>new THREE.Vector4(0,0,0,0));
+const bounceUniforms={
+uTime:{value:0},
+uFloorBase:{value:ballPit?ballPit.y:0},
+uFloorThick:{value:bpData?bpData.floorT:.095},
+uCap:{value:0},
+uWallFlex:{value:.015},
+uKids:{value:bpKidVecs}
+};
 let bpWallMesh=null,bpBallNearMesh=null,bpBallMidMesh=null;
 if(bpWallPos.length){
 const matBp=new THREE.MeshLambertMaterial({vertexColors:!0,flatShading:!0,emissive:"#ffcf86",emissiveIntensity:0,transparent:!0,opacity:0});
 matBp.onBeforeCompile=sh=>{
 sh.uniforms.uTime=bounceUniforms.uTime;
-sh.vertexShader="uniform float uTime;\n"+sh.vertexShader.replace("#include <begin_vertex>","#include <begin_vertex>\n float bpH=clamp((position.y-"+(ballPit.y).toFixed(3)+")/0.25,0.0,1.0);\n transformed.y+=sin(uTime*3.6+position.x*7.0+position.z*7.0)*0.0045*bpH;");
+sh.uniforms.uFloorBase=bounceUniforms.uFloorBase;
+sh.uniforms.uFloorThick=bounceUniforms.uFloorThick;
+sh.uniforms.uCap=bounceUniforms.uCap;
+sh.uniforms.uWallFlex=bounceUniforms.uWallFlex;
+sh.uniforms.uKids=bounceUniforms.uKids;
+const header="uniform float uTime;uniform float uFloorBase;uniform float uFloorThick;uniform float uCap;uniform float uWallFlex;uniform vec4 uKids[8];\n";
+const body=`#include <begin_vertex>
+float relY=position.y-uFloorBase;
+float anchorMask=smoothstep(0.008,0.025,relY);
+float floorMask=anchorMask*(1.0-smoothstep(uFloorThick*1.05,uFloorThick*1.65,relY));
+float wallMask=smoothstep(uFloorThick*1.1,uFloorThick*2.6,relY);
+float impSum=0.0;
+for(int i=0;i<8;i++){
+if(uKids[i].w>0.5){
+vec2 dd=position.xz-uKids[i].xy;
+float d2=dot(dd,dd);
+impSum+=uKids[i].z*exp(-d2*14.0);
+}
+}
+float clampedImp=min(impSum,uCap);
+transformed.y-=clampedImp*uFloorThick*floorMask;
+transformed.y+=sin(uTime*3.2+position.x*4.0+position.z*4.0)*uFloorThick*uWallFlex*clampedImp*wallMask;`;
+sh.vertexShader=header+sh.vertexShader.replace("#include <begin_vertex>",body);
 };
 ownedMats.push(matBp);
 bpWallMesh=makeBatch(bpWallPos,bpWallCol,matBp,6,"market-ballpit");
@@ -852,53 +955,62 @@ if(lx<hw+pad&&lz<hl+pad)return!1;
 }
 return!0;
 };
+/* ขอบเขตทางเดินผู้ฅนที่ปลอดสิ่งกีดขวาง (ไม่เดินทะลุบ้านลมขยาย 1.9 เท่า และตรวจ Swept Segment ตลอดช่วงด้วยรัศมีตัวฅน) */
+const walkMinU=ballPit&&ballPit.end==="head"?Math.min(.45,ballPit.u+(BP_OUTER+.52)/totalLen):0;
+const walkMaxU=ballPit&&ballPit.end==="tail"?Math.max(.55,ballPit.u-(BP_OUTER+.52)/totalLen):1;
 const LANE_N=48;
 const safeLeftLat=new Float32Array(LANE_N+1);
 const safeRightLat=new Float32Array(LANE_N+1);
-const latOptionsL=[-.34,-.30,-.38,-.24,-.42,-.18,-.46,0,.26,.34,.40];
-const latOptionsR=[.34,.30,.38,.24,.42,.18,.46,0,-.26,-.34,-.40];
-const pickBestLat=(pt,rx,rz,defLat,opts)=>{
-if(ptClear(pt.x+rx*defLat,pt.z+rz*defLat,.065,!1))return defLat;
-let best=defLat,bestClr=-99;
-for(let k=0;k<opts.length;k++){
-const l=opts[k],wx=pt.x+rx*l,wz=pt.z+rz*l;
-if(ptClear(wx,wz,.06,!1))return l;
+const latOptionsL=[-.32,-.28,-.36,-.22,-.40,-.16,-.44,0,.22,.30,.36];
+const latOptionsR=[.32,.28,.36,.22,.40,.16,.44,0,-.22,-.30,-.36];
+const clearanceAt=(wx,wz)=>{
 let m=99;
 for(let j=0;j<occupied.length;j++){
-const o=occupied[j];if(o.tag==="bp_entry")continue;
+const o=occupied[j];
 const dx=wx-o.x,dz=wz-o.z;
 const d=Math.max(Math.abs(dx*o.rx+dz*o.rz)-(o.physHw??o.hw),Math.abs(dx*o.tx+dz*o.tz)-(o.physHl??o.hl));
 if(d<m)m=d;
 }
-if(m>bestClr){bestClr=m;best=l;}
-}
-return best;
+return m;
 };
-let minPedClearance=99;
+const segMinClearance=(u0,lat0,u1,lat1)=>{
+let m=99;
+for(let s=0;s<=4;s++){
+const f=s/4,u=u0+(u1-u0)*f,l=lat0+(lat1-lat0)*f;
+const pt=sampleAt(u,tmpA),tg=tangentAt(u,tmpB),rx=tg.z,rz=-tg.x;
+const c=clearanceAt(pt.x+rx*l,pt.z+rz*l);
+if(c<m)m=c;
+}
+return m;
+};
+const buildSafeLane=(arr,defLat,opts)=>{
+let minClr=99;
 for(let i=0;i<=LANE_N;i++){
-const u=i/LANE_N,pt=sampleAt(u,tmpA),tg=tangentAt(u,tmpB),rx=tg.z,rz=-tg.x;
-safeLeftLat[i]=pickBestLat(pt,rx,rz,-.32*rwScale,latOptionsL);
-safeRightLat[i]=pickBestLat(pt,rx,rz,.32*rwScale,latOptionsR);
+const u=walkMinU+(walkMaxU-walkMinU)*(i/LANE_N);
+const prevU=i>0?walkMinU+(walkMaxU-walkMinU)*((i-1)/LANE_N):u;
+const prevL=i>0?arr[i-1]:defLat;
+let chosen=null,bestC=-99;
+const tryList=[defLat,...opts];
+for(let k=0;k<tryList.length;k++){
+const l=tryList[k];
+const c=i===0?clearanceAt(sampleAt(u,tmpA).x+tangentAt(u,tmpB).z*l,sampleAt(u,tmpA).z-tangentAt(u,tmpB).x*l):segMinClearance(prevU,prevL,u,l);
+if(c>=.075){chosen=l;bestC=c;break;}
+if(c>bestC){bestC=c;chosen=l;}
 }
-/* ตรวจช่วงเชื่อมระหว่างจุดสุ่มเลนเดิน (midpoint) เพื่อป้องกันเส้นเดินตัดผ่านมุมแผงหรือบ้านบอล */
-for(let i=0;i<LANE_N;i++){
-const u=(i+.5)/LANE_N,pt=sampleAt(u,tmpA),tg=tangentAt(u,tmpB),rx=tg.z,rz=-tg.x;
-for(const arr of[safeLeftLat,safeRightLat]){
-const midLat=.5*(arr[i]+arr[i+1]);
-const wx=pt.x+rx*midLat,wz=pt.z+rz*midLat;
-let best=99;
-for(let j=0;j<occupied.length;j++){
-const o=occupied[j];if(o.tag==="bp_entry")continue;
-const dx=wx-o.x,dz=wz-o.z;
-const d=Math.max(Math.abs(dx*o.rx+dz*o.rz)-(o.physHw??o.hw),Math.abs(dx*o.tx+dz*o.tz)-(o.physHl??o.hl));
-if(d<best)best=d;
-}
-if(best<minPedClearance)minPedClearance=best;
+/* ไม่ยอมรับค่าตกหล่นที่ติดลบ หากช่องนี้ไม่ผ่านจะคงระยะที่ปลอดภัยกว่าจากจุดก่อนหน้า */
+arr[i]=bestC>=0?chosen:(i>0?prevL:0);
+if(i>0){
+const sc=segMinClearance(prevU,arr[i-1],u,arr[i]);
+if(sc<minClr)minClr=sc;
 }
 }
+return minClr;
+};
+const minPedClearance=Math.min(buildSafeLane(safeLeftLat,-.32*rwScale,latOptionsL),buildSafeLane(safeRightLat,.32*rwScale,latOptionsR));
 const sampleSafeLat=(u,aisle)=>{
 const arr=aisle<0?safeLeftLat:safeRightLat;
-const f=Math.max(0,Math.min(1,u))*LANE_N,i0=Math.min(LANE_N-1,f|0),fr=f-i0;
+const norm=(u-walkMinU)/Math.max(1e-4,walkMaxU-walkMinU);
+const f=Math.max(0,Math.min(1,norm))*LANE_N,i0=Math.min(LANE_N-1,f|0),fr=f-i0;
 return arr[i0]+(arr[i0+1]-arr[i0])*fr;
 };
 /* กระจายจุดกิจกรรม (คู่คุย/ยืนกิน) ทั่วความยาวตลาด หลบร้านค้า บ้านบอล และปากทางเข้า */
@@ -928,7 +1040,7 @@ for(let i=0;i<walkerBase;i++){
 const isPier=i<pierWalkers;
 const aisle=i%2===0?-1:1;
 const dir=i%4<2?1:-1;
-owners.push({kind:"stroll",pier:isPier,aisle,jitter:.03*(rngBehav()-.5),u:isPier?.95*rngBehav()-.15:1.28*rngBehav()-.14,dir,laneOff:aisle*.31*rwScale,speed:(.075+.060*rngBehav())/Math.max(1,totalLen),scale:.48+(i%3)*.022,phase:6.283*rngBehav(),dwell:!isPier&&rngBehav()<.28?2+4.5*rngBehav():0,nextDwell:2.5+6*rngBehav(),lookSide:aisle,color:SHIRT_FALLBACK[i%SHIRT_FALLBACK.length]});
+owners.push({kind:"stroll",pier:isPier,aisle,jitter:.03*(rngBehav()-.5),u:walkMinU+rngBehav()*(walkMaxU-walkMinU),dir,laneOff:aisle*.31*rwScale,speed:(.075+.060*rngBehav())/Math.max(1,totalLen),scale:.48+(i%3)*.022,phase:6.283*rngBehav(),dwell:!isPier&&rngBehav()<.28?2+4.5*rngBehav():0,nextDwell:2.5+6*rngBehav(),lookSide:aisle,color:SHIRT_FALLBACK[i%SHIRT_FALLBACK.length]});
 }
 let anchorCursor=0;
 for(let i=0;i<chatPairs;i++){
@@ -958,9 +1070,9 @@ const childStart=owners.length;
 for(let i=0;i<childCount;i++){
 const sessionDur=60+120*rngBehav();
 const cooldownDur=15+30*rngBehav();
-const initLx=bpData.bpFace*(.12+.14*rngBehav());
-const initLz=(rngBehav()-.5)*(bpData.hS*1.3);
-const wp=xform(bpData.bx,bpData.by,bpData.bz,bpData.cs,bpData.sn,initLx,.05,initLz);
+const initLx=bpData.bpFace*(.12*bpData.sc+.14*bpData.sc*rngBehav());
+const initLz=(rngBehav()-.5)*(bpData.hS*1.25);
+const wp=xform(bpData.bx,bpData.by,bpData.bz,bpData.cs,bpData.sn,initLx,bpData.floorT,initLz);
 owners.push({
 kind:"child",x:wp[0],y:wp[1],z:wp[2],yaw:bpData.yaw,scale:.33+.04*rngBehav(),phase:6.283*rngBehav(),
 state:i===0?"approach":"play",stateT:rngBehav()*2.2,
@@ -972,7 +1084,7 @@ slideRes:null,
 latZ:bpData.slideZCenter+(rngBehav()-.5)*(bpData.slide85-.14),
 exitZ:(rngBehav()-.5)*.28,
 sessionLeft:sessionDur*(.3+.7*rngBehav()),cooldownDur,sessionDur,
-sitBlend:0,pitch:0,heading:bpData.yaw,childFade:1,
+sitBlend:0,pitch:0,heading:bpData.yaw,childFade:1,bounceImp:0,
 color:SHIRT_FALLBACK[(i+1)%SHIRT_FALLBACK.length]
 });
 }
@@ -1039,9 +1151,10 @@ let clash=!1;
 for(let k=childStart;k<childEnd;k++){
 const o=owners[k];
 if(o===ow||!o.slideRes)continue;
-/* หากเด็กอีกฅนเพิ่งอยู่บนแท่นบน กำลังสไลด์ หรือเพิ่งลงบ่อ ต้องเว้นระยะแนวนอน >= 0.145 */
-if(o.state==="slide"&&o.slideProg>.72)continue;
-if(Math.abs(o.slideRes.z-pickZ)<.145){clash=!0;break;}
+/* ตรวจพื้นที่ลงบ่อจริงและระยะห่างแนวนอน (ไม่ข้ามการตรวจด้วยเกณฑ์ slideProg > 0.72 เพียงอย่างเดียว) */
+const landingBusy=o.state==="land"||(o.state==="slide"&&o.slideProg>.65&&Math.hypot(o.lx-bpData.frontX,o.lz-pickZ)<.26);
+if(landingBusy&&Math.abs(o.slideRes.z-pickZ)<.16){clash=!0;break;}
+if(o.state!=="land"&&Math.abs(o.slideRes.z-pickZ)<.145){clash=!0;break;}
 }
 if(!clash)return pickZ;
 }
@@ -1049,8 +1162,8 @@ return null;
 }
 /* เลือกเป้าหมายเดินเล่นใหม่ในพื้นที่บ่อบอลอย่างปลอดภัย (ห่างผนัง ตีนบันได จุดลงสไลด์ และเด็กฅนอื่น) */
 function pickPlayTarget(ow){
-const minX=bpData.bpFace>0?.09:-(bpData.hS-.10);
-const maxX=bpData.bpFace>0?bpData.hS-.10:-.09;
+const minX=bpData.bpFace>0?bpData.frontX+.06:-(bpData.hS-.14);
+const maxX=bpData.bpFace>0?bpData.hS-.14:-(bpData.frontX+.06);
 const maxZ=bpData.hS-.11;
 const footX=bpData.frontX+bpData.bpFace*.06,footZ=bpData.climbZCenter;
 for(let tries=0;tries<6;tries++){
@@ -1069,6 +1182,45 @@ if(!clash){ow.targetLx=tx;ow.targetLz=tz;ow.targetAge=0;return;}
 ow.targetLx=ow.lx;ow.targetLz=ow.lz;ow.targetAge=0;
 }
 function releaseSlideRes(ow){ow.slideRes=null;}
+/* อัปเดตความเด้งพื้นบ้านลม 7-10% ของความหนาพื้นจริงตามจำนวนเด็กภายใน 0-8 ฅน พร้อมคืนตัวหน่วง ~0.45 วินาที */
+function bpDeformCap(activeInside){
+if(activeInside<=0)return 0;
+if(activeInside<=3)return .07*(activeInside/3);
+return Math.min(.10,.07+.0075*(activeInside-4));
+}
+function sampleFloorDeform(wx,wz){
+if(!bpData||bounceUniforms.uCap.value<=0)return 0;
+let s=0;
+for(let i=0;i<8;i++){
+const v=bpKidVecs[i];
+if(v.w>.5){
+const dx=wx-v.x,dz=wz-v.y;
+s+=v.z*Math.exp(-(dx*dx+dz*dz)*14);
+}
+}
+return Math.min(s,bounceUniforms.uCap.value)*bpData.floorT;
+}
+function updatePlaygroundBounce(dt,isOpen){
+if(!bpData){bounceUniforms.uCap.value=0;return;}
+let inside=0;
+const decay=Math.exp(-dt/.45);
+for(let i=0;i<8;i++)bpKidVecs[i].set(0,0,0,0);
+if(isOpen){
+for(let k=childStart;k<childEnd&&inside<8;k++){
+const ow=owners[k];
+const isInside=ow.state==="play"||ow.state==="approach"||ow.state==="land";
+if(isInside){
+const targetImp=ow.state==="land"?1:(ow.isMoving?.68:.35);
+ow.bounceImp=ow.bounceImp*decay+targetImp*(1-decay);
+bpKidVecs[inside].set(ow.x,ow.z,ow.bounceImp,1);
+inside++;
+}else{
+ow.bounceImp*=decay;
+}
+}
+}
+bounceUniforms.uCap.value=bpDeformCap(inside);
+}
 /* อัปเดตสถานะเด็กเล่นบ้านบอล 9 สถานะต่อเนื่อง (แก้ปัญหาสุ่มเป้าทุกเฟรมและป้องกันการชนบนสไลเดอร์) */
 function stepChild(ag,ow,dt){
 if(!bpData)return;
@@ -1135,17 +1287,17 @@ const push=(.13-d)*.5;
 ow.lx+=nx*push;ow.lz+=nz*push;
 }
 }
-const minX=bpData.bpFace>0?.06:-(bpData.hS-.09);
-const maxX=bpData.bpFace>0?bpData.hS-.09:-.06;
+const minX=bpData.bpFace>0?bpData.frontX+.04:-(bpData.hS-.12);
+const maxX=bpData.bpFace>0?bpData.hS-.12:-(bpData.frontX+.04);
 ow.lx=Math.max(minX,Math.min(maxX,ow.lx));
 ow.lz=Math.max(-(bpData.hS-.10),Math.min(bpData.hS-.10,ow.lz));
 const mdx=ow.lx-prevLx,mdz=ow.lz-prevLz;
 if(mdx*mdx+mdz*mdz>1e-7){ow.isMoving=!0;targetYaw=bpData.yaw+Math.atan2(mdx,mdz);}
-ow.ly=.05+(ow.isMoving?.014*Math.abs(Math.sin(ow.stateT*3.1+ow.phase)):0);
+ow.ly=bpData.floorT-sampleFloorDeform(ow.x,ow.z)+(ow.isMoving?.014*Math.abs(Math.sin(ow.stateT*3.1+ow.phase)):0);
 if(ow.stateT>3.0+2.6*(ow.phase%1)){ow.state="approach";ow.stateT=0;ow.retryTimer=0;}
 }
 }else if(ow.state==="approach"){
-ow.ly=.05;
+ow.ly=bpData.floorT-sampleFloorDeform(ow.x,ow.z);
 const footX=bpData.frontX+bpData.bpFace*.06,footZ=bpData.climbZCenter;
 const arrived=moveTowardLocal(ow,footX,footZ,.22,dt);
 const dx=ow.lx-prevLx,dz=ow.lz-prevLz;
@@ -1292,7 +1444,7 @@ if(ow.dwell>0){
 ow.dwell=Math.max(0,ow.dwell-dt);
 if(!ow.dwell){if(ag.queue||ag.slot)cancelAction(ag);ow.atShop=!1;ow.ordered=!1;ow.look=null;}
 }else{
-const prev=ow.u,uMin=ow.pier?-pierSpanU:-endPad,uSpan=(ow.pier?.82:1+endPad)-uMin;
+const prev=ow.u,uMin=ow.pier?Math.max(walkMinU,-pierSpanU):walkMinU,uMax=ow.pier?Math.min(walkMaxU,.82):walkMaxU,uSpan=Math.max(.15,uMax-uMin);
 ow.u=((ow.u-uMin+ow.speed*ow.dir*dt)%uSpan+uSpan)%uSpan+uMin;
 ag.stall=ow.u===prev?ag.stall+dt:0;
 if(ag.stall>4){cancelAction(ag);ow.speed=.1/totalLen;ag.stall=0;}
@@ -1307,6 +1459,7 @@ if(!inView&&!ow.dwell||(ow.dwell&&ow.heading&&wasVis&&ow.atShop)){}else{placeWal
 const tier=inView?humanPool.classify(ag,ag.pos):3;
 stepThink(ag,dt,tier,simClock,decide);
 }
+updatePlaygroundBounce(dt,isOpen);
 }
 /* 7. ลูปอัปเดตเชื่อมเวลา ความเข้มแสงส่วนกลางจริง LOD และการลดภาระ CPU นอกมุมกล้อง */
 let fade=0,lightLvl=0,animT=0,accum=0,offAccum=0,lod=0,wasVis=!1;
@@ -1393,7 +1546,7 @@ for(let i=order.length-1;i>=0&&active>res.target&&res.budget>0;i--){
 const idx=order[i],ow=owners[idx],ag=agents[idx];
 if(ow.retired||ow.retiring||isProtected(ow,ag))continue;
 if(ow.kind==="stroll"){
-const uMin=ow.pier?-pierSpanU:-endPad,uMax=ow.pier?.82:1+endPad;
+const uMin=ow.pier?Math.max(walkMinU,-pierSpanU):walkMinU,uMax=ow.pier?Math.min(walkMaxU,.82):walkMaxU;
 const e0=Math.max(0,Math.min(1,(ow.u-uMin)/(ow.pier?.35*pierSpanU:endPad+.04)));
 const e1=Math.max(0,Math.min(1,(uMax-ow.u)/(ow.pier?.12:endPad+.04)));
 if(Math.min(e0,e1)<.08||ag.tier===3){ow.retired=!0;setAgentActive(ag,!1);active--;crowdBudget.consume("market:chiang_saen",1);}
@@ -1405,7 +1558,7 @@ for(let i=0;i<order.length&&active<res.target&&res.budget>0;i++){
 const idx=order[i],ow=owners[idx],ag=agents[idx];
 if(!ow.retired||ow.kind==="child")continue;
 ow.retired=!1;ow.retiring=!1;ow.retFade=0;
-if(ow.kind==="stroll"){ow.u=ow.pier?-pierSpanU:(ow.dir>0?-endPad:1+endPad);ow.dwell=0;placeWalker(ag,ow);}
+if(ow.kind==="stroll"){ow.u=ow.dir>0?walkMinU:walkMaxU;ow.dwell=0;placeWalker(ag,ow);}
 active++;crowdBudget.consume("market:chiang_saen",1);
 }
 }
@@ -1426,7 +1579,7 @@ dummy.position.copy(ag.pos);
 if(ow.kind==="stroll"){
 const sw=Math.sin(3.4*animT+ow.phase);
 stride=ow.dwell>0?0:.62*sw;
-const uMin=ow.pier?-pierSpanU:-endPad,uMax=ow.pier?.82:1+endPad;
+const uMin=ow.pier?Math.max(walkMinU,-pierSpanU):walkMinU,uMax=ow.pier?Math.min(walkMaxU,.82):walkMaxU;
 const e0=Math.max(0,Math.min(1,(ow.u-uMin)/(ow.pier?.35*pierSpanU:endPad+.04)));
 const e1=Math.max(0,Math.min(1,(uMax-ow.u)/(ow.pier?.12:endPad+.04)));
 const edge=Math.min(e0,e1);
@@ -1484,7 +1637,9 @@ seed,slotBudget,
 stallsTotal:finalStalls.length,
 leftCount:finalL,rightCount:finalR,centerCount:finalC,
 leftRightDiff:Math.abs(finalL-finalR),
-ballPit:ballPit?{end:ballPit.end,u:ballPit.u,side:ballPit.side,x:bpData.bx,z:bpData.bz,yaw:bpData.yaw,bpFace:bpData.bpFace,slotsConsumed:4,rightSign:bpData.rightSign,climbZCenter:bpData.climbZCenter,slideZCenter:bpData.slideZCenter}:null,
+ballPit:ballPit?{end:ballPit.end,u:ballPit.u,side:ballPit.side,x:bpData.bx,z:bpData.bz,yaw:bpData.yaw,bpFace:bpData.bpFace,scale:ballPit.scale,size:ballPit.size,theme:ballPit.theme,slotsConsumed:4,footprintSlotsEst:ballPit.footprintSlotsEst,rightSign:bpData.rightSign,climbZCenter:bpData.climbZCenter,slideZCenter:bpData.slideZCenter}:null,
+playgroundOmittedReason,
+playgroundBudgetConflict:!!(ballPit&&capacityShortfall>0),
 iceCreamCount:finalIce.length,
 iceCreamSep:finalIce.length===2?Math.abs(finalIce[0].u-finalIce[1].u)*totalLen:null,
 grillCount:grillPts.length,
@@ -1496,11 +1651,14 @@ extent:[finalStalls.length?minU:0,finalStalls.length?maxU:0],
 overlaps:actualOverlaps,
 minPedClearance:+minPedClearance.toFixed(4),
 groups:finalGroups,
+structShare:(()=>{const act={tent:0,umbrella:0,table:0,tarp:0,cart:0,rack:0};for(const s of finalStalls)act[s.struct]=(act[s.struct]||0)+1;const n=Math.max(1,finalStalls.length);const pct={},dev={};for(const k of STRUCT_KEYS){pct[k]=+(100*act[k]/n).toFixed(1);dev[k]=+(pct[k]-STRUCT_PCT[k]).toFixed(1);}return{targetPct:STRUCT_PCT,targetCounts:structTarget,actualCounts:act,actualPct:pct,deviations:dev};})(),
+publicStreetLampsRemoved:!0,
 stalls:finalStalls.map(s=>({x:s.x,z:s.z,yaw:s.yaw,u:s.u,row:s.row,faceDir:s.faceDir,prod:s.product,group:s.group,struct:s.struct}))
 };
 root.userData._updater=update;
 root.userData._hoverables=ownedHoverables;
 root.userData._children=owners.slice(childStart,childEnd);
+root.userData._bounceCap=()=>bounceUniforms.uCap.value;
 root.userData._dispose=()=>{
 for(let i=0;i<agents.length;i++){
 cancelAction(agents[i]);
