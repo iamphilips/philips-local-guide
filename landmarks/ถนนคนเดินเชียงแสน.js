@@ -46,13 +46,23 @@ try{prev.userData?.dispose?.();}catch{}
 prev.removeFromParent();
 }
 
+/* ท่าเรือยังไม่พร้อมเมื่อโหลดโมดูลครั้งแรก รอรอบอัปเดตเดิมหลังระบบเรือสร้างท่า */
+if(p.marketSurface&&!p.marketSurface()?.ports?.length){
+ let instance=null;
+ const local={...p,updaters:[]};
+ return {update(dt,light,mode,cam){
+  if(!instance&&p.marketSurface()?.ports?.length)instance=buildWalkingStreet(cx,cy,cz,scaleHint,local);
+  instance?.update(dt,light,mode,cam);
+ },dispose(){instance?.dispose()}};
+}
 const market=buildMarketCore(cfg,p);
 if(!market)return null;
-if(market.status==="BLOCKED"){
+if(market.status==="BLOCKED"){console.warn(market.reason);
 return{status:"BLOCKED",reason:market.reason,root:null,update:()=>{},dispose:()=>{},stats:market};
 }
 
 const walk=createMarketWalk(market,cfg,p);
+if(walk.status==="BLOCKED"){market.dispose();console.warn(walk.reason);return walk}
 let disposed=!1;
 const update=(dt,lightParam,modeArg,camArg)=>{
 if(disposed)return;
