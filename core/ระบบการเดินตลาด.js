@@ -1,3 +1,4 @@
+import{registerBalloonZone}from"./ระบบลูกโป่ง.js";
 import{humans,agent,activate,cancel,think,talk,talkGroup,leave,turn,isConversing,trade,lineUp,share,level,smoothTurn,crowdBudget}from"./ระบบผู้คน.js";
 import{obbSeparated}from"./ระบบตลาด.js";
 
@@ -10,7 +11,7 @@ const FADE_RATE=1.45; /* เฟดร่างกายภายนอกเข�
 export function createMarketWalk(market,cfg,p={}){
 const THREE=p.THREE;
 const{
-marketId,root,rngBehav,totalLen,edgeOff,
+marketId,root,rngBehav,rngGroup,totalLen,edgeOff,
 sampleAt,tangentAt,sampleRoadS,tangentRoadS,groundY,xform,
 finalStalls,groundObstacles,gateways,ballPit,bpData,bpKidVecs,bounceUniforms,
 boundCenter,boundRadius
@@ -43,49 +44,55 @@ if(Math.abs(lx)<o.hw+rad&&Math.abs(lz)<o.hl+rad)return!1;
 return!0;
 };
 
-/* คำนวณค่าออฟเซ็ตช่องทางเดินซ้าย/ขวา (-1 / +1) ตลอดช่วงถนนตลาด */
-const nWalk=36;
-const laneLats=[new Float32Array(nWalk+1),new Float32Array(nWalk+1)];
-const laneBase=.30*(market.rwScale||1.1);
-const crossStations=[];
-for(let k=0;k<=nWalk;k++){
-const s=k/nWalk*totalLen;
-const pt=sampleRoadS(s,new THREE.Vector3);
-const tg=tangentRoadS(s,new THREE.Vector3);
-const rx=tg.z,rz=-tg.x;
-for(let li=0;li<2;li++){
-const sign=li===0?-1:1;
-let chosen=sign*laneBase;
-const tries=[sign*laneBase,sign*(laneBase*.78),sign*(laneBase*1.16),sign*(laneBase*.52)];
-for(const lat of tries){
-if(pointClear(pt.x+rx*lat,pt.z+rz*lat,BODY_RADIUS+.025)){chosen=lat;break;}
+/* กราฟทางเดินใช้ร่วมกันตามแนวโค้งจริง อ่านตำแหน่งครั้งเดียวและใช้ scratch ระหว่างเดิน */
+/* ต้องมีระยะสำหรับสมาชิกท้ายกลุ่มที่ยังไม่ผ่านจุดเฟดด้วย */
+const margin=Math.max(-gateways.head.externalSpawnS,gateways.tail.externalSpawnS-totalLen)+.8;
+const count=Math.ceil((totalLen+2*margin)/.055),track=new Float32Array((count+1)*4),step=(totalLen+2*margin)/count;
+for(let i=0;i<=count;i++){
+ const s=i*step-margin,q=sampleRoadS(s),t=tangentRoadS(s);
+ track.set([q.x,q.z,t.z,-t.x],4*i)
 }
-laneLats[li][k]=chosen;
+const aim=new THREE.Vector3,aux=new THREE.Vector3,tmp=new THREE.Vector3;
+function locate(s,l,out){
+ const q=Math.max(0,Math.min(count,(s+margin)/step)),i=Math.min(count-1,Math.floor(q)),a=i*4,f=q-i;
+ out.x=(track[a]+l*track[a+2])*(1-f)+(track[a+4]+l*track[a+6])*f;
+ out.z=(track[a+1]+l*track[a+3])*(1-f)+(track[a+5]+l*track[a+7])*f;
+ return out;
 }
-/* ตรวจจุดข้ามฝั่งกลางตลาดที่ผ่าน Swept-Disk ตลอดเส้นเชื่อมซ้าย-ขวา */
-if(k>=4&&k<=nWalk-4){
-const ax=pt.x+rx*laneLats[0][k],az=pt.z+rz*laneLats[0][k];
-const bx=pt.x+rx*laneLats[1][k],bz=pt.z+rz*laneLats[1][k];
-if(segClear(ax,az,bx,bz,BODY_RADIUS+.02))crossStations.push(s);
+const gap=market.gap,rad=BODY_RADIUS+.009;
+const inMouth=s=>s>gap.lo-rad&&s<gap.hi+rad;
+const laneBase=.333;
+const start=gateways.head.externalSpawnS,end=gateways.tail.externalSpawnS;
+function lane(s,dir){
+ const d=dir>0?0:1,k=Math.min(count-1,Math.max(0,Math.floor((s+margin)/step)));
+ const f=Math.max(0,Math.min(1,(s+margin)/step-k));
+ return lanes[d][k]*(1-f)+lanes[d][k+1]*f;
 }
+const lanes=[new Float32Array(count+1),new Float32Array(count+1)];
+for(let k=0;k<=count;k++)for(let i=0;i<2;i++){
+ const s=k*step-margin,sign=i?1:-1;
+ let found=false;
+ for(let j=0;j<15;j++){
+  const lat=sign*(laneBase+(j%2?-1:1)*Math.ceil(j/2)*.009);
+  locate(s,lat,aim);
+  if(!pointClear(aim.x,aim.z,rad))continue;
+  if(k){locate(s-step,lanes[i][k-1],aux);if(!segClear(aim.x,aim.z,aux.x,aux.z,rad))continue}
+  lanes[i][k]=lat;found=true;break;
+ }
+ if(!found)return {status:"BLOCKED",reason:"BLOCKED_MARKET_LANE "+s};
 }
-const sampleLaneLat=(laneIdx,s)=>{
-const f=Math.max(0,Math.min(1,s/totalLen))*nWalk;
-const i0=Math.min(nWalk-1,Math.floor(f)),t=f-i0;
-return laneLats[laneIdx][i0]+(laneLats[laneIdx][i0+1]-laneLats[laneIdx][i0])*t;
-};
-const roadPoint=(s,lat,out=new THREE.Vector3)=>{
-const pt=sampleRoadS(s,new THREE.Vector3);
-const tg=tangentRoadS(s,new THREE.Vector3);
-const rx=tg.z,rz=-tg.x;
-const wx=pt.x+rx*lat,wz=pt.z+rz*lat;
-return out.set(wx,groundY(wx,wz),wz);
-};
+/* ตรวจตลอดเส้น ไม่เลือกเลนที่ทุกตัวเลือกถูกปิด */
+const crossings=[],locks=[];
+for(let s=.75;s<totalLen-.75;s+=step){
+ if(inMouth(s)||Math.abs(s-ballPit.s)<ballPit.size*.6)continue;
+ locate(s,lane(s,1),aim);locate(s,lane(s,-1),aux);
+ if(segClear(aim.x,aim.z,aux.x,aux.z,rad+.055))crossings.push(s)
+}
 
-/* 2. จองพูลผู้ฅนส่วนกลาง (100% แม่ค้าประจำทุกร้าน + เด็กบ้านลม 4-8 ฅน + ผู้เดินตลาด) */
 const vendorCount=finalStalls.length;
 const childCount=ballPit?(4+Math.floor(rngBehav()*5)):0;
 const maxVisitors=Math.max(24,Math.min(48,Number.isFinite(cfg.visitorPoolMax)?cfg.visitorPoolMax:38));
+const unregisterZone=registerBalloonZone(market);
 const totalPool=vendorCount+childCount+maxVisitors;
 const pool=humans(THREE,root,cfg.poolName||"ผู้ฅนถนนคนเดิน",totalPool,0,7);
 
@@ -103,15 +110,20 @@ const ag=agent(nextAgentId++,marketId,((i%3)+1));
 ag.role="vendor";
 ag.pos={x:va.x,y:va.y,z:va.z};
 ag.heading=va.yaw;
-activate(ag,!0,ag.trait);
+ag.seed=market.seed;
 const ow={
 kind:"vendor",ag,stall:st,stallId:st.stallId,
-x:va.x,y:va.y,z:va.z,yaw:va.yaw,seated:va.seated,stoolY:va.stoolY||0,
+x:va.x,y:va.seated?va.seatTopWorld-.118*.42:va.y,z:va.z,yaw:va.yaw,seated:va.seated,stoolY:va.stoolY,
 ps:.42,alpha:0,gait:0,shiftT:rngBehav()*6.28,
 reservedBy:null
 };
 agents.push(ag);owners.push(ow);vendorOwners.push(ow);
 st.vendorOwner=ow;
+if(va.seated){
+ const fx=va.x+Math.sin(va.yaw)*.1584*ow.ps,fz=va.z+Math.cos(va.yaw)*.1584*ow.ps;
+ ag.footDelta=(groundY(fx,fz)-ow.y)/ow.ps;
+}
+
 }
 
 /* เด็กเล่นบ้านลม 4-8 ฅน (คงพฤติกรรม 9 สถานะเดิมที่ผ่านตรวจรับแล้ว) */
@@ -119,7 +131,7 @@ for(let i=0;i<childCount;i++){
 const ag=agent(nextAgentId++,marketId,((i%3)+1));
 ag.role="child";
 ag.pos={x:bpData.bx,y:bpData.by,z:bpData.bz};
-activate(ag,!0,ag.trait);
+ag.seed=market.seed;
 const ow={
 kind:"child",ag,
 state:i<2?"play":i===2?"climb":i===3?"approach":"cooldown",
@@ -133,13 +145,20 @@ slideRes:null,stepIdx:0,waitSlideT:0,cooldownDur:2.5+rngBehav()*4,
 imp:0
 };
 agents.push(ag);owners.push(ow);childOwners.push(ow);
+ow.roundIdx=0;ow.rounds=Array.from({length:4},(_,j)=>({
+ x:bpData.frontX+.20+.20*rngBehav(),z:(rngBehav()-.5)*.78,slide:bpData.slideZCenter+(rngBehav()-.5)*(bpData.slide85-.20),
+ play:4.5+3*rngBehav(),exit:j===3,cool:3+5*rngBehav()
+}));
+nextRound(ow);
+ow.state="play";ow.lx=bpData.frontX+.14+.22*Math.floor(i/4);ow.lz=(i%4-1.5)*.23;
+
 }
 
-/* พูลผู้เดินตลาด (เริ่มต้น INACTIVE / alpha=0 ทุกคน — ห้ามโผล่กลางตลาดตั้งแต่โหลดครั้งแรก) */
+/* จองพูลล่วงหน้า แยกการเตรียมกลุ่มเริ่มต้นออกจากประตูภายนอก */
 for(let i=0;i<maxVisitors;i++){
 const ag=agent(nextAgentId++,marketId,((i%3)+1));
 ag.role="visitor";
-ag.pos={x:0,y:0,z:0};
+ag.pos=new THREE.Vector3;
 const ow={
 kind:"visitor",ag,
 gateState:"INACTIVE",
@@ -162,7 +181,7 @@ crowdBudget.register(marketId,{base:totalPool,min:minProtected});
 
 /* ตัวนับสถิติและตรวจรับเกตเวย์/การเดิน */
 const metrics={
-headAdmissions:0,tailAdmissions:0,
+turns:0,preloaded:0,headAdmissions:0,tailAdmissions:0,
 headExits:0,tailExits:0,
 originExitViolations:0,
 midMarketFadeViolations:0,
@@ -177,166 +196,256 @@ groupCounts:{solo:0,couple:0,friends:0,family:0}
 /* 3. วางแผนการเดินแบบ Destination-Based Browsing 1 ครั้งนอกตลาดก่อนเข้า */
 let nextGroupId=1;
 const pickGroupType=()=>{
-const r=rngBehav();
+const r=rngGroup();
 /* คู่รักมากที่สุด รองลงมาเดี่ยวและกลุ่มเพื่อน และครอบครัวน้อยที่สุด (ตามลำดับเชิงคุณภาพที่กำหนด) */
 return r<.44?"couple":r<.70?"solo":r<.92?"friends":"family";
 };
-const groupSizeOf=(type)=>type==="solo"?1:type==="couple"?2:type==="friends"?3:Math.min(4,3+(rngBehav()<.4?1:0));
+const groupSizeOf=(type)=>type==="solo"?1:type==="couple"?2:type==="friends"?3:Math.min(4,3+(rngGroup()<.4?1:0));
 
-function buildItinerary(originId){
-const dir=originId==="head"?1:-1;
-const startLane=originId==="head"?0:1;
-const oppLane=1-startLane;
-const r=rngBehav();
-const mode=r<.45?"full_length":r<.75?"mid_cross":r<.90?"multi_cross":r<.97?"same_aisle":"specific_shops";
-const stops=[];
-const pickStallsOnLane=(laneIdx,minS,maxS,maxCount)=>{
-const wantRow=laneIdx===0?"left":"right";
-const poolS=finalStalls.filter(st=>(st.row===wantRow||st.row==="center")&&st.s>=minS&&st.s<=maxS);
-if(!poolS.length)return[];
-const picked=[];
-const n=Math.min(maxCount,poolS.length);
-for(let k=0;k<n;k++){
-const st=poolS[Math.floor(rngBehav()*poolS.length)%poolS.length];
-if(!picked.includes(st))picked.push(st);
+/* ทางไป-กลับกำหนดครั้งเดียวต่อกลุ่ม ใช้ช่องว่างที่ผ่านการตรวจเท่านั้น */
+const free=[],members=[],ordered=[],grid=new Int16Array(4096),next=new Int16Array(totalPool);
+for(let i=0;i<owners.length;i++)owners[i].index=i;
+function key(x,z){return ((Math.floor(x/.22)&63)<<6)|(Math.floor(z/.22)&63)}
+function add(v){
+ const k=key(v.x,v.z);v.cell=k;next[v.index]=grid[k];grid[k]=v.index;
 }
-picked.sort((a,b)=>dir>0?a.s-b.s:b.s-a.s);
-return picked;
-};
+function unlink(v){
+ const k=v.cell;
+ if(grid[k]===v.index)grid[k]=next[v.index];
+ else for(let i=grid[k];i>=0;i=next[i])if(next[i]===v.index){next[i]=next[v.index];break}
+}
+function occupiedBy(v,x,z,spacing=.15){
+ const cx=Math.floor(x/.22),cz=Math.floor(z/.22);
+ const ax=v?.x??x,az=v?.z??z,dx=x-ax,dz=z-az,ll=dx*dx+dz*dz;
+ const r=Math.ceil((spacing+Math.sqrt(ll))/.22);
+ for(let i=-r;i<=r;i++)for(let j=-r;j<=r;j++){
+  for(let k=grid[(((cx+i)&63)<<6)|((cz+j)&63)];k>=0;k=next[k]){
+   const u=owners[k];if(v===u)continue;
+   const ux=u.x-ax,uz=u.z-az,f=ll?Math.min(1,Math.max(0,(ux*dx+uz*dz)/ll)):1;
+   if((ux-dx*f)**2+(uz-dz*f)**2<spacing*spacing)return u;
+  }
+ }
+ return null;
+}
+const inside=(s,a,b)=>s>Math.min(a,b)&&s<Math.max(a,b);
 
-const minS=gateways.head.lastObstacleS,maxS=gateways.tail.lastObstacleS;
-if(mode==="full_length"){
-for(const st of pickStallsOnLane(startLane,minS,maxS,2))stops.push({type:"stall",stall:st,lane:startLane,s:st.s,dir});
-const farGate=originId==="head"?gateways.tail:gateways.head;
-stops.push({type:"end_turn",s:farGate.safeTurnS,targetLane:oppLane,targetDir:-dir});
-for(const st of pickStallsOnLane(oppLane,minS,maxS,2).reverse())stops.push({type:"stall",stall:st,lane:oppLane,s:st.s,dir:-dir});
-}else if(mode==="mid_cross"&&crossStations.length){
-const cs=pick(crossStations);
-const lo=Math.min(originId==="head"?minS:cs,originId==="head"?cs:maxS);
-const hi=Math.max(originId==="head"?minS:cs,originId==="head"?cs:maxS);
-for(const st of pickStallsOnLane(startLane,lo,hi,1))stops.push({type:"stall",stall:st,lane:startLane,s:st.s,dir});
-stops.push({type:"cross",s:cs,targetLane:oppLane,targetDir:-dir});
-for(const st of pickStallsOnLane(oppLane,lo,hi,1).reverse())stops.push({type:"stall",stall:st,lane:oppLane,s:st.s,dir:-dir});
-}else if(mode==="multi_cross"&&crossStations.length>=2){
-const c1=crossStations[Math.floor(crossStations.length*.33)];
-const c2=crossStations[Math.floor(crossStations.length*.66)];
-const firstC=dir>0?c1:c2,secondC=dir>0?c2:c1;
-stops.push({type:"cross",s:firstC,targetLane:oppLane,targetDir:dir});
-stops.push({type:"cross",s:secondC,targetLane:startLane,targetDir:dir});
-const farGate=originId==="head"?gateways.tail:gateways.head;
-stops.push({type:"end_turn",s:farGate.safeTurnS,targetLane:oppLane,targetDir:-dir});
-}else if(mode==="same_aisle"&&crossStations.length){
-const cs=pick(crossStations);
-stops.push({type:"uturn",s:cs,targetLane:startLane,targetDir:-dir});
-}else{
-const stList=pickStallsOnLane(startLane,minS,maxS,2);
-for(const st of stList)stops.push({type:"stall",stall:st,lane:startLane,s:st.s,dir});
-const turnS=crossStations.length?pick(crossStations):(originId==="head"?gateways.tail.safeTurnS:gateways.head.safeTurnS);
-stops.push({type:"cross",s:turnS,targetLane:oppLane,targetDir:-dir});
+let pending=null,initial=true;
+function intention(max){
+ const type=pickGroupType(),size=Math.min(max,groupSizeOf(type));
+ let head=0,tail=0;
+ for(const v of visitorOwners)if(v.ag.active)v.originGate==="head"?head++:tail++;
+ const origin=rngBehav()<(head<tail?.68:head>tail?.32:.5)?"head":"tail";
+ const dir=gateways[origin].dir,other=dir>0?gateways.tail:gateways.head;
+ const endTurn=other.lastObstacleS+dir*(.34+.28*rngBehav());
+ const groupType=size===1?"solo":type;
+ const family=groupType==="family";
+ const middle=!family&&crossings.length&&rngBehav()<.56;
+ let bend=middle?pick(crossings):endTurn;
+ if(middle&&Math.abs(bend-gateways[origin].lastObstacleS)<1.25)bend=endTurn;
+ const turn=middle&&bend!==endTurn?"cross":"end";
+ const group={id:nextGroupId++,origin,dir,groupType,size,bend,turn,endTurn,pace:WALK_SPEED_BASE*(.88+.24*rngBehav()),members:[]};group.fallback={...group,bend:endTurn,turn:"end"};return group;
 }
-return{mode,stops};
+function makePlan(v,g,index){
+ const steps=[],entrance=gateways[g.origin],d=g.dir;
+ const from=entrance.externalSpawnS,to=g.bend;
+ for(let leg=0;leg<2;leg++){
+  const dir=leg?-d:d,lo=leg?to:from,hi=leg?from:to;
+  const candidates=finalStalls.filter(st=>inside(st.s,lo,hi)&&!inMouth(st.s)&&Math.abs(st.s-to)>.48&&
+   (st.side===-dir&&st.row!=="center"||st.row==="center"&&st.side===dir));
+  if(candidates.length){
+   const st=pick(candidates);
+   steps.push({leg,s:st.s,stall:st,act:pick(["look","talk","buy"]),duration:1.4+v.ag.trait*.6+rngBehav()});
+  }
+  const watch=ballPit.s+(ballPit.end==="tail"?1:-1)*(.36-.18*index);
+  if(g.groupType==="family"&&dir===-gap.bank&&inside(watch,lo,hi)){
+   steps.push({leg,s:watch,act:"watch",duration:5.4,stall:null})
+  }
+ }
+ steps.sort((a,b)=>a.leg-b.leg||(a.s-b.s)*(a.leg?-d:d));
+ v.itinerary=steps;v.prepared={route:g,stops:steps,originGate:g.origin,exitGate:g.origin};
 }
+function admit(g,warm,baseS=0,leg=0){
+ if(free.length<g.size)return false;
+ const dir=leg?-g.dir:g.dir;
+ members.length=0;
+ for(let j=0;j<g.size;j++){
+  const s=warm?baseS-dir*j*.208:gateways[g.origin].externalSpawnS-dir*j*.193;
+  if(warm&&(!inside(s,.18,totalLen-.18)||inMouth(s)||Math.abs(s-g.bend)<.32||!inside(s,gateways[g.origin].externalSpawnS,g.bend)))return false;
+  const lat=lane(s,dir);locate(s,lat,tmp);
+  if(occupiedBy(null,tmp.x,tmp.z,.17)||!pointClear(tmp.x,tmp.z,BODY_RADIUS))return false;
+  for(const u of members)if((u.x-tmp.x)**2+(u.z-tmp.z)**2<.17**2)return false;
+  const v=free[free.length-j-1];v.x=tmp.x;v.z=tmp.z;v.s=s;v.lat=lat;members.push(v);
+ }
+ for(let j=0;j<g.size;j++){
+  const v=free.pop();g.members.push(v);
+  v.ag.seed=market.seed;v.ag.trait=1+Math.floor(rngBehav()*3);makePlan(v,g,j);
+  activate(v.ag,true,v.ag.trait,v.prepared);v.prepared=null;
+  v.groupId=g.id;v.groupMembers=g.members;v.groupType=g.groupType;v.originGate=g.origin;
+  v.route=g;v.leg=leg;v.dir=dir;v.turning=false;v.cross=0;v.stepIdx=0;
+  v.gateState=warm?"WALKING":"FADE_IN_WHILE_WALKING";v.alpha=warm?1:0;
+  v.maxSpeed=g.pace*(.98+.04*rngBehav());v.speed=warm?v.maxSpeed:0;v.gait=rngBehav()*6.28;
+  v.stuckT=v.dwellT=0;v.targetStall=null;v.waiting=false;
+  v.rx=v.x;v.rz=v.z;v.y=v.ry=groundY(v.x,v.z);
+  locate(v.s+dir*.03,v.lat,aux);
+  v.yaw=v.ag.heading=Math.atan2(aux.x-v.x,aux.z-v.z);
+  v.ag.pos.set(v.x,v.y,v.z);
+  add(v);metrics[g.origin+"Admissions"]++;
+ }
+ metrics.groupCounts[g.groupType]++;
+ return true;
+}
+function warmStart(n){
+ let total=n;
+ for(let tries=0;tries<80&&n;tries++){
+  const g=intention(n);
+  if(tries>40){g.size=1;g.groupType="solo"}
+  for(let k=0;k<32;k++){
+   const leg=(k+tries)%2;
+   const s=.25+(totalLen-.5)*((tries*.61803398875+k*.381966+.16)%1);
+   if(admit(g,true,s,leg)){n-=g.size;break}
+  }
+ }
+ metrics.preloaded=total-n;
+}
+function release(v){
+ unlink(v);activate(v.ag,false);v.gateState="INACTIVE";v.alpha=0;v.speed=0;
+ v.route=null;v.groupMembers=null;v.itinerary=null;v.targetStall=null;v.ag.alpha=0;v.ag.pos.set(0,0,0);
+ metrics[v.originGate+"Exits"]++;v.originGate=null;
+}
+function stop(v,a){
+ const shop=a.stall?.vendorOwner;
+ if(shop&&Math.hypot(shop.x-v.x,shop.z-v.z)>.64)return;
+ v.dwellT=a.duration;v.speed=0;v.targetStall=shop;v.gateState="BROWSING";
+ if(a.act==="buy"&&shop&&trade(v.ag,shop.ag,simTime))v.dwellT=Math.max(1.45,v.dwellT);
+ if(a.act==="watch"||a.act==="talk"){
+  for(const u of v.groupMembers){
+   if(u===v||!u.ag.active||u.groupId!==v.groupId||Math.hypot(v.x-u.x,v.z-u.z)>.53||u.turning||inMouth(u.s))continue;
+   if(talk(v.ag,u.ag,simTime,"market_pair",2)){
+    v.dwellT=Math.max(2,v.dwellT);u.dwellT=Math.max(u.dwellT,2);u.gateState="BROWSING";
+    v.targetStall=u;u.targetStall=v;return;
+   }
+  }
+  if(shop)talk(v.ag,shop.ag,simTime,"market",1.35);
+ }
+ if(!shop)v.targetStall={x:ballPit.x,z:ballPit.z};
+}
+function advance(v,dt){
+ const ag=v.ag,dir=v.dir,g=v.route;
+ if(v.dwellT>0){
+  v.dwellT=Math.max(0,v.dwellT-dt);v.speed=0;
+  const q=v.targetStall;
+  if(q?.ag&&q.kind==="visitor"&&(q.groupId!==v.groupId||!q.ag.active))v.targetStall=null;
+  if(v.targetStall)v.yaw=smoothTurn(ag,Math.atan2(q.x-v.x,q.z-v.z),dt);
+  if(!v.dwellT){v.gateState="WALKING";v.targetStall=null}
+  return;
+ }
+ const gate=gateways[g.origin],pace=v.maxSpeed;
+ const step=Math.min(pace*dt,(v.speed+dt*.75)*dt);
+ let ns=v.s+step*dir,nl=lane(ns,dir),cross=v.cross;
+ if(!v.leg&&!v.turning&&dir*(g.bend-v.s)<=step){
+  /* จองทั้งทางข้ามและช่องรับฝั่งตรงข้ามก่อนเลี้ยว ป้องกันการปิดทางสวน */
+  let blocked=false;
+  for(const r of locks)if(Math.abs(r.route.bend-g.bend)<.86){blocked=true;break}
+  // ให้ผู้ที่อยู่เลยจุดเริ่มเลี้ยวไปแล้วออกจากแนวโค้งก่อนเสมอ
+  for(let k=2;k<=5&&!blocked;k++){
+   const at=g.bend+dir*k*.075;
+   locate(at,lane(at,dir),aux);
+   const front=occupiedBy(null,aux.x,aux.z,.145);
+   if(front&&front.kind==="visitor"&&dir*(front.s-v.s)>0)blocked=true;
+  }
+  for(let i=-2;i<=3&&!blocked;i++){
+   const at=g.bend-dir*i*.115;
+   locate(at,lane(at,-dir),aux);const body=occupiedBy(null,aux.x,aux.z,.17);if(body&&body!==v)blocked=true;
+  }
+  if(blocked){
+   if(g.turn==="cross"){v.route=g.fallback}
+   else{v.speed=0;v.stuckT+=dt;return}
+  }else{v.turning=true;v.cross=0;v.speed=0;locks.push(v)}
 
-let admitCooldown=0;
-function tryAdmitGroup(freeVisitors,maxAdd){
-if(!freeVisitors.length||maxAdd<=0)return 0;
-const gType=pickGroupType();
-const wantSize=Math.min(groupSizeOf(gType),freeVisitors.length,maxAdd);
-if(wantSize<=0)return 0;
-/* สมดุลประตูหัวและท้ายตามการใช้งานจริง + สุ่มไม่ให้เป็นจังหวะตายตัว */
-let headLoad=0,tailLoad=0;
-for(const v of visitorOwners){
-if(v.gateState==="FADE_IN_WHILE_WALKING"||v.gateState==="FADE_OUT_WHILE_WALKING"){
-if(v.originGate==="head")headLoad++;else if(v.originGate==="tail")tailLoad++;
+ }
+ if(v.turning){
+  cross=Math.min(1,v.cross+step/(2*laneBase+.13));
+  const bulge=g.turn==="end"?.21:.038;
+  ns=g.bend+dir*bulge*Math.sin(Math.PI*cross);
+  nl=lane(g.bend,dir)*(1-cross)+lane(g.bend,-dir)*cross;
+ }
+ locate(ns,nl,aim);
+ const dx=aim.x-v.x,dz=aim.z-v.z,len=Math.hypot(dx,dz);
+ if(len>1e-8){
+  const target=Math.atan2(dx,dz);
+  v.yaw=smoothTurn(ag,target,dt);
+  if(Math.cos(v.yaw-target)<.94){v.speed=0;return}
+ }
+ if(!v.turning)for(const x of locks){
+ const ahead=(x.route.bend-v.s)*dir;
+ if(ahead>0&&ahead<.43){v.speed=0;v.stuckT+=dt;return}
 }
+const other=occupiedBy(v,aim.x,aim.z);
+ if(other||!pointClear(aim.x,aim.z,BODY_RADIUS)){
+  v.speed=0;v.stuckT+=dt;
+  if(v.turning&&v.cross===0&&v.stuckT>1.5&&g.turn==="cross"){locks.splice(locks.indexOf(v),1);
+   v.route=g.fallback;v.turning=false;v.stuckT=0;
+  }
+  return;
+ }
+ unlink(v);v.s=ns;v.lat=nl;v.x=aim.x;v.z=aim.z;v.y=groundY(v.x,v.z);v.gait+=len*17;
+ v.speed=len/Math.max(.001,dt);v.stuckT=0;
+ v.rx=v.x;v.rz=v.z;v.ry=v.y;ag.pos.set(v.x,v.y,v.z);add(v);
+ if(v.turning){
+  v.cross=cross;
+  if(cross>=1){locks.splice(locks.indexOf(v),1);v.leg=1;v.dir=-dir;v.turning=false;v.cross=0;metrics.turns++}
+  return;
+ }
+ const exterior=gate.dir*(v.s-gate.fadeBoundaryS),length=Math.abs(gate.externalSpawnS-gate.fadeBoundaryS);
+ v.alpha=Math.min(1,Math.max(0,1+exterior/length));
+ if(v.leg&&gate.dir*(v.s-gate.externalSpawnS)<=0){release(v);return}
+ v.gateState=exterior>=0?"WALKING":v.leg?"FADE_OUT_WHILE_WALKING":"FADE_IN_WHILE_WALKING";
+ while(v.stepIdx<v.itinerary.length){
+  const act=v.itinerary[v.stepIdx];
+  if(act.leg>v.leg||act.leg===v.leg&&(act.s-v.s)*dir>0)break;
+  v.stepIdx++;
+  if(act.leg===v.leg&&Math.abs(v.s-act.s)<.075){stop(v,act);break}
+ }
 }
-const pHead=headLoad<tailLoad?.68:tailLoad<headLoad?.32:.5;
-const originId=rngBehav()<pHead?"head":"tail";
-const gate=gateways[originId];
-const lane=originId==="head"?0:1;
-const dir=gate.dir;
-const itin=buildItinerary(originId);
-const gId=nextGroupId++;
-const members=[];
-const baseSpd=WALK_SPEED_BASE*(.88+.24*rngBehav());
-
-for(let k=0;k<wantSize;k++){
-const ow=freeVisitors[k];
-const trait=1+Math.floor(rngBehav()*3);
-activate(ow.ag,!0,trait);
-ow.gateState="RESERVED_AT_ORIGIN";
-ow.originGate=originId;
-ow.groupId=gId;
-ow.groupType=wantSize===1?"solo":gType;
-ow.groupMembers=members;
-ow.itinerary=itin;
-ow.stepIdx=0;
-ow.lane=lane;
-ow.dir=dir;
-/* เว้นระยะเริ่มต้นนอกตลาดให้สมาชิกกลุ่มไม่ทับเท้ากัน */
-const staggerS=k*.18*dir;
-ow.s=gate.externalSpawnS-staggerS;
-const sideStagger=wantSize===2?(k===0?-.05:.05):(k%2?-.045:.045);
-ow.lat=sampleLaneLat(lane,originId==="head"?0:totalLen)+sideStagger;
-const pt=roadPoint(ow.s,ow.lat,new THREE.Vector3);
-const tg=tangentRoadS(ow.s,new THREE.Vector3);
-ow.x=ow.rx=pt.x;ow.y=ow.ry=pt.y;ow.z=ow.rz=pt.z;
-ow.yaw=Math.atan2(tg.x*dir,tg.z*dir);
-ow.ag.heading=ow.yaw;
-ow.ag.pos.x=ow.x;ow.ag.pos.y=ow.y;ow.ag.pos.z=ow.z;
-ow.alpha=0;
-ow.speed=0;
-ow.maxSpeed=baseSpd*(.96+.08*rngBehav());
-ow.gait=0;ow.dwellT=0;ow.targetStall=null;ow.stuckT=0;ow.lastS=ow.s;ow.turning=!1;
-ow.gateState="FADE_IN_WHILE_WALKING";
-members.push(ow);
+function traffic(dt,opening,inView,tier){
+ grid.fill(-1);free.length=ordered.length=0;
+ for(const v of vendorOwners)add(v);
+ for(const v of childOwners)if(v.alpha>0)add(v);
+ let protectedCount=minProtected;
+ for(const v of visitorOwners)if(v.ag.active){
+  add(v);ordered.push(v);
+  if(v.ag.partner||v.ag.slot||v.ag.conv||v.gateState==="FADE_OUT_WHILE_WALKING")protectedCount++;
+ }else free.push(v);
+ const cb=crowdBudget.update(marketId,dt,load, totalPool,protectedCount,minProtected);
+ const left=opening?Math.max(0,cb.target-minProtected-ordered.length):0;
+ if(initial&&opening){initial=false;warmStart(left)}
+ else if(left>0){
+  pending??=intention(Math.min(4,cb.target-minProtected));
+  if(pending.size>cb.target-minProtected)pending=null;
+  if(pending&&pending.size<=left&&cb.budget>=pending.size&&admit(pending,false)){
+   crowdBudget.consume(marketId,pending.size);pending=null;
+  }
+ }
+ ordered.sort(order);
+ for(const v of ordered){
+  advance(v,dt);
+  if(v.ag.active)updateMind(v,dt,inView?tier:3)
+ }
 }
-if(originId==="head")metrics.headAdmissions+=wantSize;else metrics.tailAdmissions+=wantSize;
-metrics.groupCounts[members[0].groupType]=(metrics.groupCounts[members[0].groupType]||0)+1;
-return wantSize;
+function order(a,b){return Number(b.turning)-Number(a.turning)||b.stuckT-a.stuckT||a.ag.id-b.ag.id}
+function updateMind(v,dt,tier){
+ if(v.kind==="visitor")v.ag.plan.cursor=v.turning?2:v.leg?v.alpha<1?4:3:v.alpha<1?0:1;
+ if(v.kind==="child")v.ag.plan.cursor=v.state==="slide"?4:v.state==="climb"?2:v.state==="sit"?3:v.state==="play"?1:v.state==="exit"?5:0;
+ if(v.kind==="vendor")v.ag.plan.cursor=v.ag.client?2:v.ag.partner?1:0;
+ v.ag.ps=v.ps;v.ag.alpha=v.alpha*openAlpha;v.ag.sit=v.sit||+!!v.seated;const t=v.ag.ticks;think(v.ag,dt,tier,simTime,null);
+ metrics.decisionTicksByTier[tier]+=v.ag.ticks-t;
 }
-
-/* 4. ตาราง Spatial Hash Grid สำหรับหลบหลีกผู้ฅนระยะใกล้ (ไม่วนเทียบทุกคู่) */
-const grid=new Map;
-const cellKey=(x,z)=>((Math.floor(x/.4)&0xffff)<<16)|(Math.floor(z/.4)&0xffff);
-function rebuildSpatialGrid(){
-grid.clear();
-for(let i=0;i<visitorOwners.length;i++){
-const ow=visitorOwners[i];
-if(ow.gateState==="INACTIVE"||ow.gateState==="RELEASED")continue;
-const k=cellKey(ow.x,ow.z);
-let arr=grid.get(k);
-if(!arr){arr=[];grid.set(k,arr);}
-arr.push(ow);
-}
-}
-function computeSeparation(ow){
-let fx=0,fz=0,blocked=!1;
-const cx=Math.floor(ow.x/.4),cz=Math.floor(ow.z/.4);
-const minDist=BODY_RADIUS*2.25;
-for(let dx=-1;dx<=1;dx++)for(let dz=-1;dz<=1;dz++){
-const arr=grid.get((((cx+dx)&0xffff)<<16)|((cz+dz)&0xffff));
-if(!arr)continue;
-for(let i=0;i<arr.length;i++){
-const other=arr[i];
-if(other===ow)continue;
-const rx=ow.x-other.x,rz=ow.z-other.z;
-const d2=rx*rx+rz*rz;
-if(d2<minDist*minDist&&d2>1e-8){
-const d=Math.sqrt(d2),push=(minDist-d)/minDist;
-fx+=(rx/d)*push;fz+=(rz/d)*push;
-const fwd=Math.sin(ow.yaw)*(-rx/d)+Math.cos(ow.yaw)*(-rz/d);
-if(fwd>.55&&d<BODY_RADIUS*1.8)blocked=!0;
-}
-}
-}
-return{fx,fz,blocked};
-}
+let load=0;
 
 /* 5. ระบบยุบเด้งพื้นบ้านลม 7-10% ตามจำนวนเด็กภายใน 0-8 ฅน (ใช้สูตรเดียวกับ GPU Shader) */
 function bpDeformCap(activeInside){
 if(activeInside<=0)return 0;
-if(activeInside<=3)return .07*(activeInside/3);
+if(activeInside<=3)return .07;
 return Math.min(.10,.07+.0075*(activeInside-4));
 }
 function sampleFloorDeform(wx,wz){
@@ -371,35 +480,20 @@ if(bounceUniforms.uCap.value>metrics.maxBounceRatio)metrics.maxBounceRatio=bounc
 }
 
 /* 6. อัปเดตเด็กเล่นบ้านลม 9 สถานะ (คงความสมจริงเดิม: ปีนขั้นจริง นั่งสไลด์ 85% ไม่ชนกัน) */
+function nextRound(ow){
+ const plan=ow.rounds;
+ ow.round=plan[ow.roundIdx++%plan.length];
+ ow.tx=ow.round.x;ow.tz=ow.round.z;ow.targetAge=0;
+}
 function findSafeSlideZ(ow){
-if(!bpData)return null;
-const zMin=bpData.slideZCenter-.42*bpData.slide85;
-const zMax=bpData.slideZCenter+.42*bpData.slide85;
-for(let t=0;t<4;t++){
-const cand=zMin+(zMax-zMin)*rngBehav();
-let ok=!0;
-for(const other of childOwners){
-if(other===ow)continue;
-if((other.state==="slide"||other.state==="sit"||other.state==="landing")&&Math.abs((other.slideZ??other.lz)-cand)<.16){ok=!1;break;}
+ const z=ow.round.slide;
+ for(const x of childOwners)if(x!==ow){
+ if((x.state==="sit"||x.state==="slide"||x.state==="landing")&&Math.abs(x.slideZ-z)<.19)return null;
+ if(ow.state==="climb"&&x.state==="sit")return null;
 }
-if(ok)return cand;
+ return z;
 }
-return null;
-}
-function pickPlayTarget(ow){
-const lim=.42*bpData.S;
-for(let t=0;t<6;t++){
-const tx=bpData.frontX+.08+(lim-bpData.frontX-.12)*rngBehav();
-const tz=(rngBehav()*2-1)*(lim-.08);
-let ok=!0;
-for(const other of childOwners){
-if(other===ow)continue;
-if(Math.hypot(other.lx-tx,other.lz-tz)<.18){ok=!1;break;}
-}
-if(ok){ow.tx=tx;ow.tz=tz;ow.targetAge=0;return;}
-}
-ow.tx=ow.lx;ow.tz=ow.lz;ow.targetAge=0;
-}
+function pickPlayTarget(ow){nextRound(ow)}
 function stepChild(ow,dt,isOpen){
 if(!bpData)return;
 const{bx,by,bz,cs,sn,hS,floorT,deckH,backX,frontX,climbZCenter,climbSteps}=bpData;
@@ -409,33 +503,63 @@ const moveLocal=(tx,tz,spd)=>{
 const dx=tx-ow.lx,dz=tz-ow.lz,d=Math.hypot(dx,dz);
 if(d<1e-4)return!0;
 const step=Math.min(d,spd*dt);
-ow.lx+=dx/d*step;ow.lz+=dz/d*step;ow.gait+=step*14;
+let nx,nz,ok=false;
+for(let k=0;k<5;k++){
+ const turn=k===0?0:(k%2?1:-1)*(k>2?1.45:.75);
+ if(k&&(ow.state==="sit"||ow.state==="climb"&&ow.stepIdx>0))break;
+ const c=Math.cos(turn),s=Math.sin(turn);
+ nx=ow.lx+(dx*c-dz*s)*step/d;nz=ow.lz+(dz*c+dx*s)*step/d;
+ if(k&&(nx<frontX+.025||nx>hS+.16||Math.abs(nz)>(nx>hS-.14?.22:.56)))continue;
+ ok=true;
+ for(const u of childOwners){
+  if(ow===u||u.alpha<.01||Math.abs(ow.ly-u.ly)>.16)continue;
+  const gap=(u.lx-nx)**2+(u.lz-nz)**2;
+  if(gap<.115**2&&gap<=(u.lx-ow.lx)**2+(u.lz-ow.lz)**2){ok=false;break}
+ }
+ if(ok)break;
+}
+if(!ok)return false;
+ow.lx=nx;ow.lz=nz;ow.gait+=step*14;
 const desired=Math.atan2(dx*cs+dz*sn,-dx*sn+dz*cs);
 ow.yaw=smoothTurn(ow.ag,desired,dt,2*Math.PI/3);
-return d<=step+1e-3;
+return (nx-tx)**2+(nz-tz)**2<1e-6;
 };
-ow.sit=0;
+ow.sit=0;ow.ag.busy=ow.state==="climb";
 if(ow.state==="cooldown"){
-ow.lx=hS+.16;ow.lz=0;ow.ly=0;
-if(ow.stateT>ow.cooldownDur&&isOpen){ow.state="approach";ow.stateT=0;}
+ow.alpha=0;ow.ly=0;
+if(ow.stateT>ow.cooldownDur&&isOpen&&!childOwners.some(k=>k!==ow&&
+ (k.state==="exit"||k.state==="approach"||k.state==="enter"||k.alpha>.01&&k.lx>hS-.13&&Math.abs(k.lz)<.22))){
+ ow.lx=hS+.14;ow.lz=.09;ow.state="approach";ow.stateT=0;
+}
 }else if(ow.state==="approach"){
 ow.ly=0;
-if(moveLocal(hS-.04,0,.20)){ow.state="enter";ow.stateT=0;}
+if(moveLocal(hS-.04,.09,.20)){ow.state="enter";ow.stateT=0;}
 }else if(ow.state==="enter"){
 ow.ly=floorT;
-if(moveLocal(frontX+.14,(rngBehav()-.5)*.22,.22)){ow.state="play";ow.stateT=0;pickPlayTarget(ow);}
+if(moveLocal(frontX+.14,ow.round.z*.25,.22)||ow.stateT>3.5){ow.state="play";ow.stateT=0;}
 }else if(ow.state==="play"){
 ow.ly=floorT;
-if(ow.targetAge>2.2)pickPlayTarget(ow);
-moveLocal(ow.tx,ow.tz,.22);
-if(ow.stateT>4.5+rngBehav()*3){
-if(rngBehav()<.22){ow.state="exit";ow.stateT=0;}
-else{ow.state="climb";ow.stateT=0;ow.stepIdx=0;}
+
+const sway=.035*Math.sin(ow.stateT*1.35+ow.ag.phase*6.28);
+moveLocal(ow.tx+sway,ow.tz+.04*Math.sin(ow.stateT+ow.ag.id),.22);
+if(ow.stateT>ow.round.play){
+if(ow.round.exit){
+ if(!childOwners.some(k=>k!==ow&&(k.state==="enter"||k.state==="approach"||k.state==="exit"))){ow.state="exit";ow.stateT=0}
+}else if(!childOwners.some(k=>k!==ow&&(k.state==="climb"&&k.stepIdx<2||
+ k.state==="play"&&!k.round.exit&&k.stateT-k.round.play>ow.stateT-ow.round.play+.08))){
+ ow.state="climb";ow.stateT=0;ow.stepIdx=0;ow.atSteps=false;
+}
 }
 }else if(ow.state==="climb"){
 const stp=climbSteps[Math.min(climbSteps.length-1,ow.stepIdx)];
-ow.ly=stp.y;
-if(moveLocal(stp.x,stp.z,.18)){
+const near=Math.hypot(ow.lx-stp.x,ow.lz-stp.z);
+ow.ly+=(stp.y-ow.ly)*Math.min(1,dt*(near<.16?8:0));
+ow.ag.arm=.5+.35*Math.sin(ow.gait);
+if(!ow.atSteps){
+ ow.atSteps=moveLocal(frontX+.045,stp.z,.255);
+ if(ow.stateT>6&&!ow.atSteps){ow.state="play";ow.stateT=ow.round.play-1.1}
+}
+else if(moveLocal(stp.x,stp.z,.18)){
 if(ow.stepIdx<climbSteps.length-1)ow.stepIdx++;
 else{
 ow.waitSlideT+=dt;
@@ -448,210 +572,37 @@ if(sz!==null){ow.slideZ=sz;ow.state="sit";ow.stateT=0;ow.slideProg=0;}
 }
 }else if(ow.state==="sit"){
 ow.sit=1;ow.ly=deckH;
-if(moveLocal(backX+.05,ow.slideZ,.20)&&ow.stateT>.45){ow.state="slide";ow.stateT=0;ow.slideProg=0;}
+if(moveLocal(backX+.05,ow.slideZ,.30)&&ow.stateT>.45&&findSafeSlideZ(ow)!==null){ow.state="slide";ow.stateT=0;ow.slideProg=0;}
 }else if(ow.state==="slide"){
 ow.sit=1;
 ow.slideProg=Math.min(1,ow.slideProg+dt*(.55+.75*ow.slideProg));
-ow.lx=backX+(frontX-backX)*ow.slideProg;
+ow.lx=backX+.05+(frontX-backX-.05)*ow.slideProg;
 ow.lz=ow.slideZ;
-ow.ly=deckH+(floorT-deckH)*ow.slideProg;
+ow.ly=deckH+(floorT-deckH)*ow.slideProg+.022*bpData.sc*Math.sin(Math.PI*ow.slideProg);
 const desired=Math.atan2(cs,-sn);
 ow.yaw=smoothTurn(ow.ag,desired,dt,2*Math.PI/3);
 if(ow.slideProg>=1){ow.state="landing";ow.stateT=0;}
 }else if(ow.state==="landing"){
-ow.ly=floorT;
+ow.ly=floorT;ow.sit=Math.max(0,1-ow.stateT/.35);
 if(moveLocal(frontX+.18,ow.slideZ,.24)||ow.stateT>.9){ow.state="play";ow.stateT=0;pickPlayTarget(ow);}
 }else if(ow.state==="exit"){
 ow.ly=floorT;
-if(moveLocal(hS+.14,0,.22)){ow.state="cooldown";ow.stateT=0;ow.cooldownDur=3+rngBehav()*5;}
+if(ow.stateT>7){ow.state="play";ow.stateT=ow.round.play-1.5}
+else if(moveLocal(hS+.14,-.09,.22)){ow.state="cooldown";ow.stateT=0;ow.cooldownDur=ow.round.cool;nextRound(ow);}
 }
-const wp=xform(bx,by,bz,cs,sn,ow.lx,ow.ly,ow.lz);
-const deform=(ow.state==="play"||ow.state==="landing"||ow.state==="enter")?sampleFloorDeform(wp[0],wp[2]):0;
-ow.x=wp[0];ow.y=wp[1]-deform;ow.z=wp[2];
+const wx=bx+ow.lx*cs+ow.lz*sn,wz=bz-ow.lx*sn+ow.lz*cs;
+const floor=groundY(wx,wz);
+if(ow.lx>hS-.07)ow.ly=floor-by+(by+floorT-floor)*Math.max(0,Math.min(1,(hS+.14-ow.lx)/.21));
+const deform=(ow.state==="play"||ow.state==="landing"||ow.state==="enter")?sampleFloorDeform(wx,wz):0;
+ow.x=wx;ow.y=by+ow.ly-deform;ow.z=wz;
 ow.ag.pos.x=ow.x;ow.ag.pos.y=ow.y;ow.ag.pos.z=ow.z;
 }
 
 /* 7. ตรรกะการตัดสินใจผ่านระบบพฤติกรรมส่วนกลาง (10/5/2/0.5 Hz) */
-function decideVisitor(ag,now){
-const ow=ag._ow;
-if(!ow||ow.gateState!=="BROWSING")return;
-if(ag.partner||ag.conv||ag.slot||ag.queue||ag.item)return;
-/* สนทนากับสมาชิกกลุ่มเดียวกัน (2-3 ฅน) หรือร้านค้าใกล้ตัว (ห้ามพูดฅนเดียวเด็ดขาด) */
-if(ow.groupMembers&&ow.groupMembers.length>=2&&rngBehav()<.06*ag.trait){
-const avail=ow.groupMembers.map(m=>m.ag).filter(m=>m.active&&!m.partner&&!m.conv&&!m.busy&&!m.item);
-if(avail.length>=3)talkGroup(avail.slice(0,3),now,"market_group",3.8);
-else if(avail.length===2)talk(avail[0],avail[1],now,"market_pair",3.5);
-}
-}
-
-/* 8. อัปเดตการเคลื่อนที่และเกตเวย์ของผู้เดินตลาด */
-function releaseVisitor(ow){
-if(ow.targetStall&&ow.targetStall.vendorOwner?.reservedBy===ow)ow.targetStall.vendorOwner.reservedBy=null;
-ow.targetStall=null;
-cancel(ow.ag);
-activate(ow.ag,!1);
-ow.gateState="INACTIVE";
-ow.originGate=null;
-ow.groupMembers=null;
-ow.itinerary=null;
-ow.alpha=0;ow.speed=0;
-}
-
-function stepVisitor(ow,dt,now,isOpen){
-const st=ow.gateState;
-if(st==="INACTIVE"||st==="RELEASED")return;
-const origGate=gateways[ow.originGate];
-
-/* ตรวจว่าอยู่ในช่วงเฟดภายนอกตลาดหรือไม่ */
-if(st==="FADE_IN_WHILE_WALKING"){
-const tgtS=ow.originGate==="head"?origGate.lastObstacleS:origGate.lastObstacleS;
-const dir=origGate.dir;
-ow.speed=Math.min(ow.maxSpeed,ow.speed+.8*dt);
-ow.s+=dir*ow.speed*dt;
-ow.gait+=ow.speed*dt*14;
-ow.alpha=Math.min(1,ow.alpha+FADE_RATE*dt);
-const pt=roadPoint(ow.s,ow.lat,new THREE.Vector3);
-const tg=tangentRoadS(ow.s,new THREE.Vector3);
-ow.x=pt.x;ow.y=pt.y;ow.z=pt.z;
-ow.yaw=smoothTurn(ow.ag,Math.atan2(tg.x*dir,tg.z*dir),dt,2*Math.PI/3);
-const entered=dir>0?(ow.s>=tgtS):(ow.s<=tgtS);
-if(entered){ow.alpha=1;ow.gateState=isOpen?"BROWSING":"RETURN_TO_ORIGIN";}
-}else if(st==="BROWSING"){
-if(!isOpen&&!ow.ag.slot&&!ow.ag.partner&&!ow.ag.conv){
-ow.gateState="RETURN_TO_ORIGIN";
-return;
-}
-/* ตรวจว่าไม่ควรมีการเฟดกลางตลาด */
-if(ow.alpha<.99)metrics.midMarketFadeViolations++;
-const stops=ow.itinerary?.stops||[];
-if(ow.stepIdx>=stops.length){
-ow.gateState="RETURN_TO_ORIGIN";
-return;
-}
-const cur=stops[ow.stepIdx];
-if(cur.type==="stall"){
-if(ow.dwellT>0){
-ow.dwellT-=dt;
-ow.speed=Math.max(0,ow.speed-1.4*dt);
-const anchor=cur.stall.customerAnchor;
-ow.yaw=smoothTurn(ow.ag,anchor.yaw,dt,2*Math.PI/3);
-if(ow.dwellT<=0){
-if(cur.stall.vendorOwner?.reservedBy===ow)cur.stall.vendorOwner.reservedBy=null;
-ow.targetStall=null;ow.stepIdx++;
-}
-}else{
-const diff=cur.s-ow.s;
-if(Math.abs(diff)<.14){
-/* จองจุดหน้าแผงและอาจซื้อขาย/คุยกับแม่ค้าจริง */
-const vo=cur.stall.vendorOwner;
-if(vo&&!vo.reservedBy){
-vo.reservedBy=ow;ow.targetStall=cur.stall;
-ow.dwellT=1.4+ow.ag.trait*.9+rngBehav()*1.2;
-if(rngBehav()<.45&&!ow.ag.item&&!ow.ag.partner&&!ow.ag.conv)trade(ow.ag,vo.ag,now);
-else if(rngBehav()<.35&&!ow.ag.partner&&!ow.ag.conv)talk(ow.ag,vo.ag,now,"market_stall",2.8);
-}else{
-ow.stepIdx++;
-}
-}else{
-const sep=computeSeparation(ow);
-const moveDir=diff>0?1:-1;
-const tgtSpd=sep.blocked?.03:ow.maxSpeed;
-ow.speed+=(tgtSpd-ow.speed)*Math.min(1,dt*5);
-ow.s+=moveDir*ow.speed*dt;
-const tgtLat=sampleLaneLat(ow.lane,ow.s);
-ow.lat+=(tgtLat-ow.lat)*Math.min(1,dt*3.5);
-ow.gait+=ow.speed*dt*14;
-const pt=roadPoint(ow.s,ow.lat,new THREE.Vector3);
-const tg=tangentRoadS(ow.s,new THREE.Vector3);
-ow.x=pt.x+sep.fx*.02;ow.y=pt.y;ow.z=pt.z+sep.fz*.02;
-ow.yaw=smoothTurn(ow.ag,Math.atan2(tg.x*moveDir,tg.z*moveDir),dt,2*Math.PI/3);
-}
-}
-}else if(cur.type==="end_turn"||cur.type==="cross"||cur.type==="uturn"){
-const diff=cur.s-ow.s;
-if(!ow.turning&&Math.abs(diff)>.12){
-const moveDir=diff>0?1:-1;
-ow.speed+=(ow.maxSpeed-ow.speed)*Math.min(1,dt*5);
-ow.s+=moveDir*ow.speed*dt;
-ow.gait+=ow.speed*dt*14;
-const pt=roadPoint(ow.s,ow.lat,new THREE.Vector3);
-const tg=tangentRoadS(ow.s,new THREE.Vector3);
-ow.x=pt.x;ow.y=pt.y;ow.z=pt.z;
-ow.yaw=smoothTurn(ow.ag,Math.atan2(tg.x*moveDir,tg.z*moveDir),dt,2*Math.PI/3);
-}else{
-/* กลับตัวอย่างนุ่มนวลในเขตปลอดภัย (Safe Turning Zone / Cross-Aisle) จำกัดอัตราหมุน 2π/3 rad/s */
-ow.turning=!0;
-const tgtLat=sampleLaneLat(cur.targetLane,ow.s);
-const dLat=tgtLat-ow.lat;
-const tg=tangentRoadS(ow.s,new THREE.Vector3);
-const rx=tg.z,rz=-tg.x;
-const targetHeading=Math.abs(dLat)>.05?Math.atan2(rx*Math.sign(dLat),rz*Math.sign(dLat)):Math.atan2(tg.x*cur.targetDir,tg.z*cur.targetDir);
-const prevYaw=ow.yaw;
-ow.yaw=smoothTurn(ow.ag,targetHeading,dt,2*Math.PI/3);
-if(Math.abs(Math.atan2(Math.sin(ow.yaw-prevYaw),Math.cos(ow.yaw-prevYaw)))>Math.PI*.85)metrics.snapTurnViolations++;
-const angErr=Math.abs(Math.atan2(Math.sin(targetHeading-ow.yaw),Math.cos(targetHeading-ow.yaw)));
-if(Math.abs(dLat)>.05){
-if(angErr<.7){
-const stepLat=Math.min(Math.abs(dLat),.16*dt)*Math.sign(dLat);
-ow.lat+=stepLat;ow.gait+=Math.abs(stepLat)*14;
-}
-}else if(angErr<.25){
-ow.lane=cur.targetLane;ow.dir=cur.targetDir;ow.turning=!1;ow.stepIdx++;
-}
-const pt=roadPoint(ow.s,ow.lat,new THREE.Vector3);
-ow.x=pt.x;ow.y=pt.y;ow.z=pt.z;
-}
-}
-}else if(st==="RETURN_TO_ORIGIN"){
-/* เดินกลับไปยังประตูต้นทางเดิม (originGate) เท่านั้น ห้ามออกผิดฝั่ง */
-const exitDir=-origGate.dir;
-const sep=computeSeparation(ow);
-const tgtSpd=sep.blocked?.04:ow.maxSpeed;
-ow.speed+=(tgtSpd-ow.speed)*Math.min(1,dt*5);
-ow.s+=exitDir*ow.speed*dt;
-const tgtLat=sampleLaneLat(ow.lane,ow.s);
-ow.lat+=(tgtLat-ow.lat)*Math.min(1,dt*3.5);
-ow.gait+=ow.speed*dt*14;
-const pt=roadPoint(ow.s,ow.lat,new THREE.Vector3);
-const tg=tangentRoadS(ow.s,new THREE.Vector3);
-ow.x=pt.x+sep.fx*.015;ow.y=pt.y;ow.z=pt.z+sep.fz*.015;
-ow.yaw=smoothTurn(ow.ag,Math.atan2(tg.x*exitDir,tg.z*exitDir),dt,2*Math.PI/3);
-const crossedOut=ow.originGate==="head"?(ow.s<=origGate.lastObstacleS):(ow.s>=origGate.lastObstacleS);
-if(crossedOut){
-/* ตรวจความถูกต้องว่ากำลังออกทางประตูต้นทางจริง */
-const wrongSide=ow.originGate==="head"?(ow.s>gateways.tail.lastObstacleS):(ow.s<gateways.head.lastObstacleS);
-if(wrongSide)metrics.originExitViolations++;
-ow.gateState="FADE_OUT_WHILE_WALKING";
-}
-}else if(st==="FADE_OUT_WHILE_WALKING"){
-const exitDir=-origGate.dir;
-ow.speed=Math.min(ow.maxSpeed,ow.speed+.5*dt);
-ow.s+=exitDir*ow.speed*dt;
-ow.gait+=ow.speed*dt*14;
-ow.alpha=Math.max(0,ow.alpha-FADE_RATE*dt);
-const pt=roadPoint(ow.s,ow.lat,new THREE.Vector3);
-const tg=tangentRoadS(ow.s,new THREE.Vector3);
-ow.x=pt.x;ow.y=pt.y;ow.z=pt.z;
-ow.yaw=smoothTurn(ow.ag,Math.atan2(tg.x*exitDir,tg.z*exitDir),dt,2*Math.PI/3);
-if(ow.alpha<=.001){
-if(ow.originGate==="head")metrics.headExits++;else metrics.tailExits++;
-ow.gateState="RELEASED";
-releaseVisitor(ow);
-return;
-}
-}
-ow.ag.pos.x=ow.x;ow.ag.pos.y=ow.y;ow.ag.pos.z=ow.z;
-/* ตรวจห้ามพูดฅนเดียว */
-if(ow.ag.action==="talk"&&!isConversing(ow.ag))metrics.soloTalkViolations++;
-}
-
-/* ผูก reference กลับเพื่อไม่ต้องจัดสรร closure ใหม่ */
-for(const ow of owners)ow.ag._ow=ow;
-
 /* 9. ลูปอัปเดตหลักของระบบการเดินตลาด (Adaptive Intelligence 10/5/2/0.5 Hz + Render Interpolation) */
 const tmpMat=new THREE.Matrix4,tmpPos=new THREE.Vector3,tmpQuat=new THREE.Quaternion,tmpScale=new THREE.Vector3,tmpEuler=new THREE.Euler,tmpSphere=new THREE.Sphere;
 const frustum=new THREE.Frustum,projMat=new THREE.Matrix4;
-let simTime=0,openAlpha=0,lodTier=0;
+let staffed=false,simTime=0,openAlpha=0,lodTier=0;
 
 function update(dtRaw,lightParam,modeArg,camArg){
 const dt=Math.min(.25,Math.max(0,Number.isFinite(dtRaw)?dtRaw:0));
@@ -687,61 +638,38 @@ const centralGain=market.resolveCentralGain(lightParam);
 market.applyVisualState(openAlpha,centralGain,lodTier,simTime);
 
 if(openAlpha<=.005&&!isOpen){
+initial=false;
+for(const v of visitorOwners)if(v.ag.active){activate(v.ag,false);v.gateState="INACTIVE";v.route=null;v.itinerary=v.groupMembers=null}
+if(staffed){
+ for(const v of vendorOwners)activate(v.ag,false);
+ for(const v of childOwners){activate(v.ag,false);v.alpha=0;v.imp=0}
+ staffed=false;
+}
+pending=null;locks.length=0;
 pool.reset();pool.end();
 return;
 }
 
-/* งบฝูงชนส่วนกลาง (คุ้มครองแม่ค้า 100% + เด็กเล่นบ้านลม + ผู้กำลังซื้อขาย/สนทนา) */
-let activeVisitors=0,protectedVisitors=0;
-const freeVisitors=[];
-for(let i=0;i<visitorOwners.length;i++){
-const ow=visitorOwners[i];
-if(ow.gateState==="INACTIVE")freeVisitors.push(ow);
-else{
-activeVisitors++;
-if(ow.ag.slot||ow.ag.partner||ow.ag.conv||ow.gateState==="FADE_OUT_WHILE_WALKING")protectedVisitors++;
+if(!staffed){
+ for(const v of vendorOwners){activate(v.ag,true,v.ag.trait,{station:v.stallId});v.ag.heading=v.yaw}
+ for(let j=0;j<childOwners.length;j++){
+  const v=childOwners[j];activate(v.ag,true,v.ag.trait,{rounds:v.rounds});
+  v.roundIdx=0;nextRound(v);v.state="play";v.stateT=j*.33;v.stepIdx=0;v.ly=bpData.floorT;
+  v.lx=bpData.frontX+.14+.22*Math.floor(j/4);v.lz=(j%4-1.5)*.23;
+ }
+ staffed=true;
 }
-}
-const protectedTotal=minProtected+protectedVisitors;
-const cb=crowdBudget.update(marketId,dt,loadLevel,totalPool,protectedTotal,minProtected);
-const targetVisitors=isOpen?Math.max(0,cb.target-minProtected):0;
-
-admitCooldown=Math.max(0,admitCooldown-dt);
-if(isOpen&&activeVisitors<targetVisitors&&freeVisitors.length&&admitCooldown<=0){
-const availSlots=Math.min(4,targetVisitors-activeVisitors,freeVisitors.length);
-if(cb.budget>=Math.min(2,availSlots)||activeVisitors<6){
-const taken=crowdBudget.consume(marketId,availSlots);
-const added=tryAdmitGroup(freeVisitors,Math.max(availSlots,taken));
-if(added>0)admitCooldown=.45+rngBehav()*.65;
-}
-}
-
-/* อัปเดตตาราง Spatial Grid + การเคลื่อนที่ + Adaptive Intelligence 10/5/2/0.5 Hz */
-rebuildSpatialGrid();
+load=loadLevel;
 if(bpData){
-bounceUniforms.uTime.value=simTime;
-for(let i=0;i<childOwners.length;i++)stepChild(childOwners[i],dt,isOpen);
-updatePlaygroundBounce(dt,isOpen);
+ bounceUniforms.uTime.value=simTime;
+ for(const v of childOwners){stepChild(v,dt,isOpen);updateMind(v,dt,inView?lodTier:3)}
+ updatePlaygroundBounce(dt,isOpen);
 }
-for(let i=0;i<visitorOwners.length;i++)stepVisitor(visitorOwners[i],dt,simTime,isOpen);
-for(let i=0;i<vendorOwners.length;i++){
-const vo=vendorOwners[i];
-vo.alpha=openAlpha;
-vo.shiftT+=dt;
-const tier=inView?(vo.ag.client||vo.ag.partner?0:2):3;
-const prevTicks=vo.ag.ticks;
-think(vo.ag,dt,tier,simTime,null);
-if(vo.ag.ticks>prevTicks)metrics.decisionTicksByTier[tier]+=vo.ag.ticks-prevTicks;
+traffic(dt,isOpen,inView,lodTier);
+for(const vo of vendorOwners){
+ vo.alpha=1;vo.shiftT+=dt;
+ updateMind(vo,dt,inView?(vo.ag.partner?lodTier:2):3);
 }
-for(let i=0;i<visitorOwners.length;i++){
-const ow=visitorOwners[i];
-if(ow.gateState==="INACTIVE")continue;
-const tier=inView?lodTier:3;
-const prevTicks=ow.ag.ticks;
-think(ow.ag,dt,tier,simTime,decideVisitor);
-if(ow.ag.ticks>prevTicks)metrics.decisionTicksByTier[tier]+=ow.ag.ticks-prevTicks;
-}
-
 /* เรนเดอร์เฉพาะเมื่ออยู่ในมุมกล้อง (นอกมุมกล้อง render=0 แต่ตรรกะยังเดินต่อที่ 0.5 Hz) */
 if(!inView){
 pool.reset();pool.end();
@@ -754,13 +682,8 @@ if(ow.kind==="visitor"&&(ow.gateState==="INACTIVE"||ow.alpha<=.001))continue;
 const a=ow.alpha*openAlpha;
 if(a<=.001)continue;
 const ag=ow.ag;
-/* Interpolation นุ่มนวลแยกจากจังหวะตัดสินใจ */
-if(ow.kind==="visitor"){
-const sm=Math.min(1,dt*14);
-ow.rx+=(ow.x-ow.rx)*sm;ow.ry+=(ow.y-ow.ry)*sm;ow.rz+=(ow.z-ow.rz)*sm;
-}else{
+/* ตำแหน่งหลังเร่ง เบรก และตรวจระยะแล้ว ห้ามเกลี่ยซ้ำจนทะลุผู้ยืน */
 ow.rx=ow.x;ow.ry=ow.y;ow.rz=ow.z;
-}
 tmpPos.set(ow.rx,ow.ry,ow.rz);
 const tier=pool.classify(ag,tmpPos,.45);
 if(tier===3)continue;
@@ -768,16 +691,18 @@ tmpEuler.set(0,ow.yaw,0);
 tmpQuat.setFromEuler(tmpEuler);
 tmpScale.setScalar(ow.ps);
 tmpMat.compose(tmpPos,tmpQuat,tmpScale);
-const stride=ow.kind==="vendor"?0:(ow.speed>.01||ow.kind==="child"?Math.sin(ow.gait)*.85:0);
+const stride=ow.kind==="vendor"?0:(ow.speed>.01||ow.kind==="child"&&!ow.sit?Math.sin(ow.gait)*.85:0);
 const sit=ow.kind==="vendor"?(ow.seated?1:0):(ow.sit||0);
-const handR=ag.arm||0;
-const handL=ow.kind==="vendor"?(.08+.06*Math.sin(ow.shiftT)):0;
+const climbing=ow.kind==="child"&&ow.state==="climb";
+const handR=climbing?.52+.4*Math.sin(ow.gait):ag.arm||0;
+const handL=climbing?.52-.4*Math.sin(ow.gait):ow.kind==="vendor"?(.08+.06*Math.sin(ow.shiftT)):0;
 pool.put(tier,tmpMat,0xffffff,stride,sit,a,handR,handL,ag.item||0);
 }
 pool.end();
 }
 
 function dispose(){
+unregisterZone?.();
 for(const ow of owners){
 cancel(ow.ag);
 activate(ow.ag,!1);

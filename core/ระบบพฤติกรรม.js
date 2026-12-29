@@ -1,3 +1,5 @@
+import{holdBalloon,balloonHand}from"./ระบบลูกโป่ง.js";
+import{getAppearance,stepPropOpacity}from"./ระบบเครื่องแต่งกาย.js";
 import{talk as e,talkGroup as tg,turn as t,leave as a,isConversing as ic}from"./ระบบภาษา.js";
 /*! ระบบพฤติกรรมผู้ฅนส่วนกลาง — อัตราตัดสินใจ 10/5/2/0.5 Hz, นิสัย 3 ระดับ (1/2/3), การหมุนตัวนุ่มนวล และงบฝูงชนส่วนกลาง */
 export const rates=[10,5,2,.5];
@@ -7,11 +9,46 @@ function n(e){e.queue?.next===e&&(e.queue.next=null),e.next?.queue===e&&(e.next.
 export function lineUp(e,t,a){return!(!e.active||!t?.active||e.group!==t.group||e.item||e.busy||e.partner||e.conv||t.next||e.queue||!t.client||(e.queue=t,t.next=e,e.until=a+3,e.action="queue",0))}
 export function share(t,a,n){return!(1!==t.item||t.deadline<=n||!a||a.item||a.queue||t.busy||a.busy||(t.item=0,e(t,a,n,"food_sharing",1.2)?(a.item=1,a.deadline=n+3,t.deadline=0,t.aim=0,t.pauseUntil=n+5,0):(t.item=1,1)))}
 export function cancel(e){n(e),a(e),e.slot?.client===e&&(e.slot.client=null),e.client?.slot===e&&(e.client.slot=null),e.slot=e.client=null,e.item=0,e.busy=!1,e.aim=0,e.deadline=0,e.action="idle"}
-export function activate(e,t,trait){e.active!==t&&(cancel(e),e.heading=void 0,e.gen++,e.active=t,e.remaining=e.phase,e.tier=0,e.item=e.arm=e.stall=e.retries=0,e.ticks=0,e.pauseUntil=0,e.sit=0,(trait===1||trait===2||trait===3)&&(e.trait=trait))}
+/* แผนชีวิตผูกกับ generation เดียว ไม่เริ่มเวลาใหม่เมื่อเปลี่ยน LOD */
+export const world={seconds:0,mode:null,epoch:0};
+export function beginHumanFrame(dt,mode){
+ world.seconds+=Math.max(0,Math.min(.5,dt||0));world.mode=world.worldMode=mode;world.epoch++;
+}
+const steps={visitor:["enter","browse","turn","return","exit"],vendor:["stay","offer","serve","rest"],child:["enter","play","climb","sit","slide","exit"],camp:["arrive","sit","talk","leave"],pilot:["launch","fly","land"],boat:["wait","board","sit","disembark","leave"]};
+function life(e){
+ const role=e.role in steps?e.role:e.owner?"camp":e.group?.g?.userData?.pilot?"pilot":"boat";
+ return {born:world.seconds,gen:e.gen,trait:e.trait,role,steps:steps[role],route:role==="boat"||role==="pilot"?e.group:null,cursor:0};
+}
+export function activate(e,t,trait,prepared){
+ if(e.active===t)return;
+ cancel(e);e.onRelease?.(e);e.onRelease=null;e.heading=undefined;e.gen++;
+ e.remaining=e.phase;e.tier=e.item=e.arm=e.stall=e.retries=e.ticks=e.pauseUntil=e.sit=0;
+ if(trait===1||trait===2||trait===3)e.trait=trait;
+ e.plan=t?Object.assign(life(e),prepared):null;e.planBuildCount=t?1:0;e.enteredSimTime=world.seconds;
+ e._spkKey=undefined;e._spkIdx=0;
+ e.look=t?getAppearance(e,e.plan.role==="pilot"):null;
+ if(t){if(e.plan.role==="child")e.look.prop=-1;holdBalloon(e,e.look)}
+ e.active=t
+}
 export function trade(t,a,n){return!(t.item||t.slot||t.queue||t.conv||a?.conv||!a||a.client||a.next||!e(t,a,n,"trade",2)||(t.slot=a,a.client=t,t.deadline=n+1.2,0))}
 export function events(e,t){if(e.queue){const a=e.queue;!a.active||e.busy||t>=e.until?n(e):a.client||(n(e),trade(e,a,t))}if(e.slot){const n=e.slot;if(e.peerGen!==n.gen||!n.active||n.client!==e||n.partner!==e||n.busy||e.busy)return void cancel(e);e.action=t<e.deadline-.6?"select":"pay",n.action=t<e.deadline-.6?"offer":"receive",t>=e.deadline&&(n.client=null,e.slot=null,e.item=1,a(e),e.deadline=t+2.6,e.action="eat")}e.item&&e.deadline&&t>=e.deadline&&(e.item=0,e.deadline=0,e.action="idle",e.aim=0),(e.partner||e.conv)&&(!ic(e)||t>=e.talkUntil)&&a(e)}
 /*! สะสมเศษรอบจากเวลาจำลอง ไม่ผูกกับจำนวนเฟรม และตรวจเหตุการณ์สำคัญทันทีแม้หลุดจอ */
-export function think(e,a,n,i,l){if(e.active){if(events(e,i),e.tier=n,e.remaining+=Math.min(.5,Math.max(0,a))*rates[n],e.remaining>=1-1e-9){const a=Math.min(5,Math.floor(e.remaining+1e-9));e.remaining-=a;for(let o=a-1;o>=0;o--){if(e.ticks++,3===n){e.partner||e.conv||e.item||(e.aim=0);continue}l&&l(e,i);const a=t(e,i);e.queue||e.slot||e.client||(e.action=e.busy?"work":a>0?"talk":a<0?"listen":e.item?2===e.item?"drink":"eat":"idle"),e.aim=2===n||e.busy?0:a>0?.65:a<0?.12:e.item?.98:0}}3!==n&&(e.arm+=(e.aim-e.arm)*(1-Math.exp(-7*a)))}}
+export function think(e,a,n,i,l){if(e.active){
+ if(e.plan?.role==="camp")e.plan.cursor=e.partner||e.conv?2:1;
+ if(e.plan?.role==="pilot")e.plan.cursor=e.group?.exit?2:1;
+ if(e.plan?.role==="boat"){
+ const phase=e.group?.phase;
+ e.plan.seat=e.seat;e.plan.trip=e.trip;e.plan.task=e.role;
+ e.plan.cursor=phase==="board"?1:phase==="unload"?3:phase==="ashore"?4:phase==="sail"||e.sit>.5?2:0;
+ }
+ if(e.look){
+ stepPropOpacity(e.look,e,e.sit||0,e.item,world.seconds*1000,world);
+ if(e.balloon&&e.pos){
+  const ps=e.ps||e.owner?.ps||.42,yaw=e.heading||0;
+  balloonHand(e,e.pos.x-.124*ps*Math.cos(yaw),e.pos.y+.24*ps,e.pos.z+.124*ps*Math.sin(yaw),ps,e.look.opacity*(e.alpha??1))
+ }
+}
+if(events(e,i),e.tier=n,e.remaining+=Math.min(.5,Math.max(0,a))*rates[n],e.remaining>=1-1e-9){const a=Math.min(5,Math.floor(e.remaining+1e-9));e.remaining-=a;for(let o=a-1;o>=0;o--){if(e.ticks++,3===n){e.partner||e.conv||e.item||(e.aim=0);continue}l&&l(e,i);const a=t(e,i);e.queue||e.slot||e.client||(e.action=e.busy?"work":a>0?"talk":a<0?"listen":e.item?2===e.item?"drink":"eat":"idle"),e.aim=2===n||e.busy?0:a>0?.65:a<0?.12:e.item?.98:0}}3!==n&&(e.arm+=(e.aim-e.arm)*(1-Math.exp(-7*a)))}}
 export function level(e,t,a){return a?t<(0===e?900:676)?0:t<(2===e?1764:2500)?1:2:3}
 /*! หมุนตัวเข้าหามุมเป้าหมายด้วยมุมสั้นที่สุด จำกัดอัตราเร็วเชิงมุมไม่เกิน 2π/3 rad/s (ไม่วาร์ป 180° และไม่สไลด์ข้าง) */
 export function smoothTurn(e,targetHeading,dt,maxRate=2*Math.PI/3){const c=Number.isFinite(e.heading)?e.heading:targetHeading,s=Math.atan2(Math.sin(targetHeading-c),Math.cos(targetHeading-c)),u=Math.max(0,maxRate)*Math.max(0,dt||0);return e.heading=c+Math.max(-u,Math.min(u,s))}
