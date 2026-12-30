@@ -1181,14 +1181,14 @@ function lampWeights(arr){
      const cosine=(dx*axis.x+dy*axis.y+dz*axis.z)/Math.max(dist,.001);
      const cone=THREE.MathUtils.smoothstep(cosine,.25,.88);
      const fade=1-.12*THREE.MathUtils.smoothstep(dist,.75*bpData.S,2.1*bpData.S);
-     const power=(.75+.65*cone)*fade;if(power>closest){closest=power;tint=f.tint;isSpot=true}
+     const power=(.42+.38*cone)*fade;if(power>closest){closest=power;tint=f.tint;isSpot=true}
     }
     continue;
    }
    const r=f.r+.36,w=1-(dx*dx+dy*dy+dz*dz)/(r*r);
    if(w>closest){closest=w;tint=f.tint;isSpot=false}
   }
-  if(tint)for(let k=0;k<3;k++)result[i+k]=Math.min(255,Math.round((isSpot?235*closest:151*closest*closest)*tint[k]));
+  if(tint)for(let k=0;k<3;k++)result[i+k]=Math.min(255,Math.round((isSpot?155*closest:151*closest*closest)*tint[k]));
  }
  return new THREE.BufferAttribute(result,3,true)
 }
