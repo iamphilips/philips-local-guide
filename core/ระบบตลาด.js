@@ -1129,18 +1129,18 @@ if(k<14)pushLocal(unitIco,bx,by,bz,cs,sn,yaw,lx,floorT+.028,lz,.082,.082,.082,co
 /* เสาเดียวข้างบ้านลมฝั่งตลิ่ง ภายในกรอบเดิม หันหน้าโคมเข้าหากึ่งกลาง */
 const roadPoint=sampleRoadS(ballPit.s);
 const side=-Math.sign((roadPoint.x-bx)*sn+(roadPoint.z-bz)*cs)||-1;
-const px=.29*S,pz=side*(hS+.015),poleH=.58*S;
+const px=.29*S,pz=side*(hS+.14*S),poleH=.44*S;
 const lampYaw=yaw+Math.atan2(-px,-pz);
-const tilt=Math.atan2(poleH-.24*S,Math.hypot(px,pz));
+const tilt=Math.atan2(poleH-.49*S,Math.hypot(px,pz));
 const source=new THREE.Vector3(...xform(bx,by,bz,cs,sn,px,poleH,pz));
-const axis=new THREE.Vector3(bx,by+.24*S,bz).sub(source).normalize();
+const axis=new THREE.Vector3(bx,by+.49*S,bz).sub(source).normalize();
 const lens=source.clone().addScaledVector(axis,.043);
 for(const [P,C] of [[solidPos,solidCol],[coarsePos,coarseCol]]){
  pushLocal(unitCyl,bx,by,bz,cs,sn,yaw,px,poleH/2,pz,.027,poleH,.027,0x344052,0,0,P,C);
  pushGeo(unitBox,source.x,source.y,source.z,.206,.128,.08,0x334155,lampYaw,tilt,0,P,C);
 }
 pushGeo(unitBox,lens.x,lens.y,lens.z,.17,.092,.01,0xfff4df,lampYaw,tilt,0,bulbPos,bulbCol);
-spot={id:marketId+"_bp_spot",x:lens.x,y:lens.y,z:lens.z,r:.32,alpha:.33,tint:[1,.96,.88],axis};
+spot={id:marketId+"_bp_spot",x:lens.x,y:lens.y,z:lens.z,r:.36,alpha:.52,tint:[1,.96,.88],axis};
 marketFixtures.push(spot);
 bpData={bx,by,bz,yaw,cs,sn,bpFace,rightSign,hS,S,sc,floorT,wallH,deckH,backX,frontX,slideW,slide85,climb15,slideZCenter,climbZCenter,slopeAng,climbSteps,theme:ballPit.theme};
 }
@@ -1179,9 +1179,9 @@ function lampWeights(arr){
     if(house||arr===coarsePos&&i>=coarseHouseStart){
      const dist=Math.hypot(dx,dy,dz),axis=f.axis;
      const cosine=(dx*axis.x+dy*axis.y+dz*axis.z)/Math.max(dist,.001);
-     const cone=THREE.MathUtils.smoothstep(cosine,.46,.92);
-     const fade=1-.19*THREE.MathUtils.smoothstep(dist,.55*bpData.S,1.65*bpData.S);
-     const power=(.32+.31*cone)*fade;if(power>closest){closest=power;tint=f.tint}
+     const cone=THREE.MathUtils.smoothstep(cosine,.36,.90);
+     const fade=1-.14*THREE.MathUtils.smoothstep(dist,.65*bpData.S,1.95*bpData.S);
+     const power=(.48+.46*cone)*fade;if(power>closest){closest=power;tint=f.tint}
     }
     continue;
    }
