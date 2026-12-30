@@ -1129,18 +1129,18 @@ if(k<14)pushLocal(unitIco,bx,by,bz,cs,sn,yaw,lx,floorT+.028,lz,.082,.082,.082,co
 /* เสาเดียวข้างบ้านลมฝั่งตลิ่ง ภายในกรอบเดิม หันหน้าโคมเข้าหากึ่งกลาง */
 const roadPoint=sampleRoadS(ballPit.s);
 const side=-Math.sign((roadPoint.x-bx)*sn+(roadPoint.z-bz)*cs)||-1;
-const px=.29*S,pz=side*(hS+.14*S),poleH=.44*S;
+const px=.16*S,pz=side*(hS+.30*S),poleH=.28*S;
 const lampYaw=yaw+Math.atan2(-px,-pz);
-const tilt=Math.atan2(poleH-.49*S,Math.hypot(px,pz));
+const tilt=Math.atan2(poleH-.62*S,Math.hypot(px,pz));
 const source=new THREE.Vector3(...xform(bx,by,bz,cs,sn,px,poleH,pz));
-const axis=new THREE.Vector3(bx,by+.49*S,bz).sub(source).normalize();
-const lens=source.clone().addScaledVector(axis,.043);
+const axis=new THREE.Vector3(bx,by+.62*S,bz).sub(source).normalize();
+const lens=source.clone().addScaledVector(axis,.068);
 for(const [P,C] of [[solidPos,solidCol],[coarsePos,coarseCol]]){
  pushLocal(unitCyl,bx,by,bz,cs,sn,yaw,px,poleH/2,pz,.027,poleH,.027,0x344052,0,0,P,C);
- pushGeo(unitBox,source.x,source.y,source.z,.206,.128,.08,0x334155,lampYaw,tilt,0,P,C);
+ pushGeo(unitBox,source.x,source.y,source.z,.21,.13,.13,0x334155,lampYaw,tilt,0,P,C);
 }
-pushGeo(unitBox,lens.x,lens.y,lens.z,.17,.092,.01,0xfff4df,lampYaw,tilt,0,bulbPos,bulbCol);
-spot={id:marketId+"_bp_spot",x:lens.x,y:lens.y,z:lens.z,r:.36,alpha:.52,tint:[1,.96,.88],axis};
+pushGeo(unitBox,lens.x,lens.y,lens.z,.17,.095,.012,0xfff4df,lampYaw,tilt,0,bulbPos,bulbCol);
+spot={id:marketId+"_bp_spot",x:lens.x,y:lens.y,z:lens.z,r:.42,alpha:.75,tint:[1,.96,.88],axis};
 marketFixtures.push(spot);
 bpData={bx,by,bz,yaw,cs,sn,bpFace,rightSign,hS,S,sc,floorT,wallH,deckH,backX,frontX,slideW,slide85,climb15,slideZCenter,climbZCenter,slopeAng,climbSteps,theme:ballPit.theme};
 }
@@ -1172,23 +1172,23 @@ function lampWeights(arr){
  const house=arr===bpWallPos||arr===bpBallNearP||arr===bpBallMidP;
  const result=new Uint8Array(arr.length);
  for(let i=0;i<arr.length;i+=3){
-  let closest=0,tint=null;
+  let closest=0,tint=null,isSpot=false;
   for(const f of marketFixtures){
    const dy=arr[i+1]-f.y,dx=arr[i]-f.x,dz=arr[i+2]-f.z;
    if(f===spot){
     if(house||arr===coarsePos&&i>=coarseHouseStart){
      const dist=Math.hypot(dx,dy,dz),axis=f.axis;
      const cosine=(dx*axis.x+dy*axis.y+dz*axis.z)/Math.max(dist,.001);
-     const cone=THREE.MathUtils.smoothstep(cosine,.36,.90);
-     const fade=1-.14*THREE.MathUtils.smoothstep(dist,.65*bpData.S,1.95*bpData.S);
-     const power=(.48+.46*cone)*fade;if(power>closest){closest=power;tint=f.tint}
+     const cone=THREE.MathUtils.smoothstep(cosine,.25,.88);
+     const fade=1-.12*THREE.MathUtils.smoothstep(dist,.75*bpData.S,2.1*bpData.S);
+     const power=(.75+.65*cone)*fade;if(power>closest){closest=power;tint=f.tint;isSpot=true}
     }
     continue;
    }
    const r=f.r+.36,w=1-(dx*dx+dy*dy+dz*dz)/(r*r);
-   if(w>closest){closest=w;tint=f.tint}
+   if(w>closest){closest=w;tint=f.tint;isSpot=false}
   }
-  if(tint)for(let k=0;k<3;k++)result[i+k]=Math.round(151*closest*closest*tint[k]);
+  if(tint)for(let k=0;k<3;k++)result[i+k]=Math.min(255,Math.round((isSpot?235*closest:151*closest*closest)*tint[k]));
  }
  return new THREE.BufferAttribute(result,3,true)
 }
