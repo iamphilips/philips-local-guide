@@ -771,8 +771,9 @@ if(bpData){
 }
 traffic(dt,isOpen,inView,lodTier);
 for(const vo of vendorOwners){
- vo.alpha=1;vo.shiftT+=dt;
- updateMind(vo,dt,inView?(vo.ag.partner?lodTier:2):3);
+ vo.alpha=1;
+ if(inView&&lodTier<2)vo.shiftT+=dt;
+ updateMind(vo,dt,inView&&lodTier<2?(vo.ag.partner?lodTier:2):3);
 }
 /* เรนเดอร์เฉพาะเมื่ออยู่ในมุมกล้อง (นอกมุมกล้อง render=0 แต่ตรรกะยังเดินต่อที่ 0.5 Hz) */
 if(!inView){
@@ -812,7 +813,7 @@ const sit=ow.kind==="vendor"?(ow.seated?1:0):(ow.sit||0);
 const climbing=ow.kind==="child"&&ow.state==="climb";
 const handR=climbing?.52+.4*Math.sin(ow.gait):Math.max(ag.arm||0,reach);
 const handL=climbing?.52-.4*Math.sin(ow.gait):selling?.075+offer:0;
-pool.put(tier,tmpMat,0xffffff,stride,sit,a,handR,handL,ag.item||0);
+const farVendor=ow.kind==="vendor"&&tier===2; pool.put(tier,tmpMat,0xffffff,farVendor?0:stride,sit,farVendor?a*.32:a,farVendor?0:handR,farVendor?0:handL,farVendor?0:ag.item||0);
 }
 pool.end();
 }
