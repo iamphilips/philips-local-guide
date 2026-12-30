@@ -186,6 +186,67 @@ const root=new THREE.Group;
 root.name=cfg.rootName||marketId;
 root.visible=!1;
 const latLngToXZ=typeof p.latLngToXZ==="function"?p.latLngToXZ:null;
+/* ตัวแปรผังตลาดร่วมและตัวจับคู่ธีมบ้านลมประจำเซสชัน */
+const rwScale=Number.isFinite(p.roadWidthScale)?p.roadWidthScale:1.1,blocked=e=>({status:"BLOCKED",reason:e,root:null}),baseSeed=getSessionSeed(p.testSeed),marketSalt=marketId.split("").reduce((e,t)=>(e<<5)-e+t.charCodeAt(0)|0,0)>>>0,seed=(baseSeed^marketSalt)>>>0,rngLayout=makeRng(seed,0x13579bdf),rngMerch=makeRng(seed,0x2468ace1),rngColor=makeRng(seed,0x9e3779b9),rngBehav=makeRng(seed,0x7f4a7c15),rngGroup=makeRng(seed,0x053b28a1),pick=(e,t)=>t[Math.floor(e()*t.length)%t.length],sessionFirstSpace=makeRng(baseSeed,0x51a7b3c9)()<.5,resolveSessionBallPitTheme=(e,t)=>"chiang_saen_walking_street"===e?sessionFirstSpace?"space_adventure":"rainbow_castle":"thursday_klongthom"===e?sessionFirstSpace?"rainbow_castle":"space_adventure":t()<.5?"space_adventure":"rainbow_castle";
+let totalLen=0,edgeOff=.62*rwScale,depth=1,stretch=1,groundY=null,sampleRoadS=null,tangentRoadS=null,sampleAt=null,tangentAt=null,gap=null,gaps=[],occupied=[],candidates=[],selectedStalls=[],ballPit=null,playgroundOmittedReason=null,bpDisplacedSlots=0,bpEndAudit=null,metersPerUnit=34.85,minSpanM=0,slotBudget=0,normalTarget=0,totalUsableSlots=0,areaWalkGraph=null,fitsFootprint=null,makeStallBox=null;
+const BP_SCALE=1.9,BP_SIZE=.86*BP_SCALE,BP_RADIUS=.072*BP_SCALE,BP_HALF=.5*BP_SIZE,BP_OUTER=BP_HALF+.03,xform=(e,t,r,n,o,a,s,i)=>[e+a*n+i*o*stretch,t+s,r-a*o+i*n*stretch];
+const [minShops,maxShops]=cfg.stallRange||[30,50];
+slotBudget=Number.isFinite(p.testSlotBudget)?Math.max(minShops,Math.min(maxShops,Math.round(p.testSlotBudget))):minShops+Math.floor(rngLayout()*(maxShops-minShops+1));
+if("area_b_plot"===cfg.layoutMode){
+/* โหมดผังพื้นที่ตลาดคลองถมรูปตัว b (1 แถวหน้ายื่นซ้าย 3 ล็อก + 5 แถวใน + 3 ช่องเดิน + บ้านลมซ้าย/ขวา อ่านภูมิประเทศอย่างเดียว) */
+if(!latLngToXZ||!Array.isArray(cfg.boundaryPolygon)||cfg.boundaryPolygon.length<4||!cfg.roadAnchor)return blocked("BLOCKED_UNVERIFIED_BOUNDARY");
+const pA=latLngToXZ(cfg.roadAnchor.startLat,cfg.roadAnchor.startLng),pB=latLngToXZ(cfg.roadAnchor.endLat,cfg.roadAnchor.endLng),adx=pB.x-pA.x,adz=pB.z-pA.z;
+totalLen=Math.hypot(adx,adz);if(totalLen<4)return blocked("BLOCKED_AREA_TOO_SMALL");
+const etx=adx/totalLen,etz=adz/totalLen,esx=-etz,esz=etx,yawE=Math.atan2(etx,etz),yawS=Math.atan2(esx,esz),yawN=Math.atan2(-esx,-esz);
+const pRef=latLngToXZ(cfg.roadAnchor.startLat+.001,cfg.roadAnchor.startLng),refD=Math.hypot(pRef.x-pA.x,pRef.z-pA.z);metersPerUnit=refD>1e-6?111.32/refD:34.85;
+const elevFn="function"==typeof p.getElevationAtXZ?p.getElevationAtXZ:("function"==typeof p.sampleRepairedTerrain?p.sampleRepairedTerrain:null);
+if(!elevFn)return blocked("BLOCKED_NO_TERRAIN");
+groundY=(e,t)=>elevFn(e,t);
+const waterY=Number.isFinite(p.marketSurface?.()?.water)?p.marketSurface().water:1.04;
+const toWorld=(e,t,r=new THREE.Vector3)=>r.set(pA.x+etx*e+esx*t,groundY(pA.x+etx*e+esx*t,pA.z+etz*e+esz*t),pA.z+etz*e+esz*t);
+sampleRoadS=(e,t=new THREE.Vector3)=>toWorld(e,.65,t);tangentRoadS=(e,t=new THREE.Vector3)=>t.set(etx,0,etz);
+sampleAt=(e,t=new THREE.Vector3)=>sampleRoadS(Math.max(0,Math.min(1,e))*totalLen,t);tangentAt=(e,t=new THREE.Vector3)=>t.set(etx,0,etz);
+fitsFootprint=(e,t=.008,r=null)=>{if(!(e.hw>0&&e.hl>0&&Number.isFinite(e.x+e.z+e.hw+e.hl)))return!1;for(let n=0;n<occupied.length;n++)if(occupied[n]!==r&&!obbSeparated(e,occupied[n],t))return!1;return!0};
+makeStallBox=(e,t)=>{const r=structBounds(t,e.row,-e.side),n=Math.cos(e.yaw),o=Math.sin(e.yaw),a=xform(e.x,e.y,e.z,n,o,r.cx,0,r.cz);return{x:a[0],z:a[2],hw:r.hw,hl:r.hl,physHw:r.physHw,physHl:r.physHl,rx:e.rx,rz:e.rz,tx:e.tx,tz:e.tz,u:e.u,s:e.s,lat:e.lat,tag:"stall",stall:e}};
+/* จองพื้นที่บ้านลม 1.9 เท่าแบบสุ่มซ้ายหรือขวาในโซนด้านในก่อนจัดสรรแผงร้านค้า */
+const bpTheme=p.testBallPitTheme==="space_adventure"||p.testBallPitTheme==="rainbow_castle"?p.testBallPitTheme:resolveSessionBallPitTheme(marketId,rngColor);
+const bpCands=[{end:"left",a:2.75,s:4.35,yaw:yawN},{end:"right",a:6.25,s:4.35,yaw:yawN}];
+const firstIdx=typeof p.testBallPitEnd==="number"?(p.testBallPitEnd?1:0):(rngLayout()<.5?0:1),tryBp=[bpCands[firstIdx],bpCands[1-firstIdx]];
+for(const c of tryBp){
+const bpCs=Math.cos(c.yaw),bpSn=Math.sin(c.yaw),bpRx=bpCs,bpRz=-bpSn,bpTx=bpSn,bpTz=bpCs,wp=toWorld(c.a,c.s);
+let ok=!0,top=-1/0;for(let i=-4;i<=4;i++)for(let j=-4;j<=4;j++){const x=wp.x+BP_OUTER*(i*bpRx+j*bpTx)/4,z=wp.z+BP_OUTER*(i*bpRz+j*bpTz)/4,h=groundY(x,z);if(!Number.isFinite(h)||h<=waterY+.15)ok=!1;if(h>top)top=h}
+if(!ok)continue;
+const bpBox={x:wp.x,z:wp.z,hw:BP_OUTER,hl:BP_OUTER,physHw:BP_OUTER,physHl:BP_OUTER,rx:bpRx,rz:bpRz,tx:bpTx,tz:bpTz,u:c.a/totalLen,s:c.a,lat:c.s,tag:"ball_pit"};
+const ex=wp.x+bpTx*(BP_OUTER+.22),ez=wp.z+bpTz*(BP_OUTER+.22),entryBox={x:ex,z:ez,hw:.42,hl:.22,physHw:.42,physHl:.22,rx:bpRx,rz:bpRz,tx:bpTx,tz:bpTz,u:c.a/totalLen,s:c.a,lat:c.s,tag:"bp_entry"};
+if(fitsFootprint(bpBox,.02)&&fitsFootprint(entryBox,.02)){ballPit={end:c.end,u:c.a/totalLen,s:c.a,side:1,lat:c.s,x:wp.x,y:top,z:wp.z,yaw:c.yaw,rx:bpRx,rz:bpRz,tx:bpTx,tz:bpTz,size:BP_SIZE,radius:BP_RADIUS,scale:BP_SCALE,landCount:625,streetCount:0,theme:bpTheme,slotsConsumed:4,footprintSlotsEst:+(4*BP_SCALE*BP_SCALE).toFixed(2),box:bpBox,entryBox};occupied.push(bpBox,entryBox);break}
+}
+if(!ballPit)return blocked("BLOCKED_KLONGTHOM_BALLPIT");
+/* สร้างช่องแผงด้านหน้า 1 แถว (ยื่นซ้าย 3 ล็อก เว้นช่องเดิน 3 ช่อง นั่งพื้น 80% โต๊ะ 20%) และแผงด้านใน 5 แถว */
+const walkA=[1.85,4.25,6.55],addCand=(row,aPos,sPos,yaw,forceStruct)=>{const wp=toWorld(aPos,sPos),cs=Math.cos(yaw),sn=Math.sin(yaw);candidates.push({id:candidates.length,row,side:1,idx:candidates.length,u:Math.max(0,Math.min(1,aPos/totalLen)),s:aPos,lat:sPos,x:wp.x,y:wp.y,z:wp.z,yaw,rx:cs,rz:-sn,tx:sn,tz:cs,hw:.20,hl:.20,used:!1,forceStruct})};
+const frontSlots=[.25,.72,1.19,2.30,2.78,3.26,3.74,4.72,5.20,5.68,6.12,6.98];
+for(let fi=0;fi<frontSlots.length;fi++)addCand("left",frontSlots[fi],.28,yawE,fi%5===2?"table":"tarp");
+const innerS=[1.35,2.08,2.81,3.54,4.27],innerA=[2.32,2.78,3.24,3.70,4.72,5.18,5.64,6.08,6.98];
+for(let ri=0;ri<innerS.length;ri++)for(let ai=0;ai<innerA.length;ai++)addCand(ri<2?"right":ri===2?"center":"left",innerA[ai],innerS[ri],ri%2?yawN:yawS,null);
+for(const c of candidates)if(!obbSeparated(c,ballPit.box,.04)||!obbSeparated(c,ballPit.entryBox,.03)){c.used=!0;bpDisplacedSlots++}
+ballPit.displacedSlots=bpDisplacedSlots;
+const avail=candidates.filter(c=>!c.used);totalUsableSlots=avail.length;
+if(totalUsableSlots<minShops)return blocked("BLOCKED_KLONGTHOM_CAPACITY");
+normalTarget=Math.min(totalUsableSlots,slotBudget);
+/* คัดเลือกแผงด้านหน้าก่อนแล้วกระจายให้ครบทั้ง 5 แถวด้านในโดยไม่ซ้อนทับ */
+const frontAvail=avail.filter(c=>c.lat<.5),innerAvail=avail.filter(c=>c.lat>=.5);
+for(let i=innerAvail.length-1;i>0;i--){const j=Math.floor(rngLayout()*(i+1));const tmp=innerAvail[i];innerAvail[i]=innerAvail[j];innerAvail[j]=tmp}
+const orderedPick=[...frontAvail,...innerAvail];
+for(const c of orderedPick){if(selectedStalls.length>=normalTarget)break;const box={x:c.x,z:c.z,hw:c.hw,hl:c.hl,physHw:c.hw,physHl:c.hl,rx:c.rx,rz:c.rz,tx:c.tx,tz:c.tz,u:c.u,s:c.s,lat:c.lat,tag:"stall",stall:c};if(!fitsFootprint(box,.012))continue;c.used=!0;c.box=box;occupied.push(box);selectedStalls.push(c)}
+if(selectedStalls.length<minShops)return blocked("BLOCKED_KLONGTHOM_MIN_STALLS");
+/* สร้างกราฟทางเดินเชื่อมต่อ (ประตูถนนซ้าย-ขวา + ทางเดินหน้าตลาด + 3 ช่องเดิน + ทางเดินระหว่างแถวทั้ง 5) */
+const gNodes=[],gEdges=[],addN=(tag,aPos,sPos)=>{const wp=toWorld(aPos,sPos);gNodes.push({id:gNodes.length,tag,a:aPos,s:sPos,x:wp.x,y:wp.y,z:wp.z,adj:[]});return gNodes.length-1},linkN=(i,j)=>{gNodes[i].adj.push(j);gNodes[j].adj.push(i);gEdges.push([i,j])};
+const nGateL=addN("gate_left",-.25,.78),nGateR=addN("gate_right",totalLen+.25,.78);
+const nF0=addN("front",.65,.78),nF1=addN("open1",walkA[0],.78),nF2=addN("open2",walkA[1],.78),nF3=addN("open3",walkA[2],.78);
+linkN(nGateL,nF0);linkN(nF0,nF1);linkN(nF1,nF2);linkN(nF2,nF3);linkN(nF3,nGateR);
+const laneS=[1.71,2.44,3.17,3.90,4.65],gridN=[];
+for(let r2=0;r2<laneS.length;r2++){const rowIds=[];for(let c2=0;c2<walkA.length;c2++){const id=addN("aisle",walkA[c2],laneS[r2]);rowIds.push(id);if(r2===0)linkN([nF1,nF2,nF3][c2],id);else linkN(gridN[r2-1][c2],id);if(c2>0)linkN(rowIds[c2-1],id)}gridN.push(rowIds)}
+areaWalkGraph={nodes:gNodes,edges:gEdges,gates:[nGateL,nGateR],toWorld};
+}else{
 const rawRoad=Array.isArray(p.marketRoad)&&p.marketRoad.length>=2?p.marketRoad:null;
 if(!rawRoad||!latLngToXZ)return null;
 
@@ -221,52 +282,37 @@ return bestS;
 const sStartFull=findNearestS(pStart.x,pStart.z);
 const sEndFull=findNearestS(pEnd.x,pEnd.z);
 const roadDir=sEndFull>=sStartFull?1:-1;
-const totalLen=Math.abs(sEndFull-sStartFull);
+totalLen=Math.abs(sEndFull-sStartFull);
 if(totalLen<1.5)return null;
 /* อัตราแปลงหน่วยแผนที่เป็นเมตรจากฟังก์ชันพิกัดกลางจริง (ไม่เดาค่า) */
 const pRefM=latLngToXZ(cfg.bounds.startLat+.001,cfg.bounds.startLng);
 const refDistU=Math.hypot(pRefM.x-pStart.x,pRefM.z-pStart.z);
-const metersPerUnit=refDistU>1e-6?111.32/refDistU:0;
-const minSpanM=Number.isFinite(cfg.minMerchantSpanM)?cfg.minMerchantSpanM:0;
+metersPerUnit=refDistU>1e-6?111.32/refDistU:0;
+minSpanM=Number.isFinite(cfg.minMerchantSpanM)?cfg.minMerchantSpanM:0;
 if(minSpanM>0&&!(metersPerUnit>0))return{status:"BLOCKED",reason:"BLOCKED_UNVERIFIED_METRE_SCALE",root:null,update:()=>{},dispose:()=>{}};
 
 /* แปลงระยะตามความยาวตลาด s (0..totalLen) หรือ u (0..1) เป็นพิกัดบนแนวถนนจริง (รวมโซนภายนอก s < 0 และ s > totalLen) */
-const sampleRoadS=(sLocal,out=new THREE.Vector3)=>sampleFullAtS(sStartFull+roadDir*sLocal,out);
-const tangentRoadS=(sLocal,out=new THREE.Vector3)=>{
+sampleRoadS=(sLocal,out=new THREE.Vector3)=>sampleFullAtS(sStartFull+roadDir*sLocal,out);
+tangentRoadS=(sLocal,out=new THREE.Vector3)=>{
 tangentFullAtS(sStartFull+roadDir*sLocal,out);
 if(roadDir<0)out.negate();
 return out;
 };
-const sampleAt=(u,out=new THREE.Vector3)=>sampleRoadS(Math.max(0,Math.min(1,u))*totalLen,out);
-const tangentAt=(u,out=new THREE.Vector3)=>tangentRoadS(Math.max(0,Math.min(1,u))*totalLen,out);
+sampleAt=(u,out=new THREE.Vector3)=>sampleRoadS(Math.max(0,Math.min(1,u))*totalLen,out);
+tangentAt=(u,out=new THREE.Vector3)=>tangentRoadS(Math.max(0,Math.min(1,u))*totalLen,out);
 
-const rwScale=Number.isFinite(p.roadWidthScale)?p.roadWidthScale:1.1;
-const blocked=reason=>({status:"BLOCKED",reason,root:null});
 const inputs=p.marketSurface?.();
 const surface=inputs&&marketSurface(THREE,inputs.road,inputs.land,inputs.ports,fullPts,pStart,pEnd,inputs.water,inputs.piers);
 if(!surface?.mouth)return blocked("BLOCKED_PIER_ANCHOR");
-const groundY=surface.height;
-let stretch=1;
-const xform=(ox,oy,oz,cs,sn,lx,ly,lz)=>[ox+lx*cs+lz*sn*stretch,oy+ly,oz-lx*sn+lz*cs*stretch];
+groundY=surface.height;
 
 /* แยกสตรีมตัวสุ่ม 4 สายอิสระจาก Seed เดียวต่อการโหลดหน้า (ผัง / สินค้า / สี / พฤติกรรม) */
-const baseSeed=getSessionSeed(p.testSeed);
-const marketSalt=marketId.split("").reduce((a,c)=>((a<<5)-a+c.charCodeAt(0))|0,0)>>>0;
-const seed=(baseSeed^marketSalt)>>>0;
-const rngLayout=makeRng(seed,0x13579bdf);
-const rngMerch=makeRng(seed,0x2468ace1);
-const rngColor=makeRng(seed,0x9e3779b9);
-const rngBehav=makeRng(seed,0x7f4a7c15),rngGroup=makeRng(seed,0x053b28a1);
-const pick=(rng,arr)=>arr[Math.floor(rng()*arr.length)%arr.length];
 
 /* 1. วางผัง 3 แถวหนาแน่นสมดุลซ้าย-กลาง-ขวา และตรวจฟุตปรินต์จริงแบบ OBB-SAT */
-const [minShops,maxShops]=cfg.stallRange||[30,50];
-const slotBudget=Number.isFinite(p.testSlotBudget)?Math.max(minShops,Math.min(maxShops,Math.round(p.testSlotBudget))):minShops+Math.floor(rngLayout()*(maxShops-minShops+1));
-const edgeOff=.62*rwScale;
 // ปรับความยาวแผงตามจำนวนจริง เผื่อช่องเดิน ทางแยก และบ้านลม โดยไม่บีบเลนผู้ฅน
 const nSteps=Math.max(19,Math.floor((totalLen-.36)/.4524),Math.ceil((slotBudget+20)/2.8));
-const depth=Math.min(1,(totalLen-.36)/nSteps/.49);
-const candidates=[];
+depth=Math.min(1,(totalLen-.36)/nSteps/.49);
+candidates=[];
 const rngPassage=makeRng(seed,0x4171a3cb),aisles=new Set;
 // จุดว่างกลางแถวเป็นตัวเลือก ตรวจช่องที่เดินได้จริงอีกครั้งเมื่อรู้ชนิดร้าน
 for(let j=0;5*j+5<=nSteps-2;j++)aisles.add(3+5*j+Math.floor(3*rngPassage()));
@@ -305,7 +351,7 @@ const foot=sampleRoadS(mid),tg0=tangentRoadS(mid);
 const bank=Math.sign((center.x-foot.x)*tg0.z-(center.z-foot.z)*tg0.x);
 if(!bank)return blocked("BLOCKED_PIER_ANCHOR");
 const opening={x:center.x+portC*.12,z:center.z-portS*.12,hw:.42,hl:pitch,rx:portC,rz:-portS,tx:portS,tz:portC};
-const gap={lo:mid-pitch,hi:mid+pitch,width:pitch*2,bank,opening,edgePoints:points.length,reserved:[]};
+gap={lo:mid-pitch,hi:mid+pitch,width:pitch*2,bank,opening,edgePoints:points.length,reserved:[]};
 const bankPlaces=candidates.filter(c=>c.row!=="center"&&c.side===bank);
 const ordered=bankPlaces.slice().sort((a,b)=>Math.abs(a.s-mid)-Math.abs(b.s-mid));
 for(const c of ordered.slice(0,2)){c.reserved=true;gap.reserved.push(c.idx)}
@@ -323,7 +369,7 @@ function spread(row,at,half){
  }
 }
 spread(bankPlaces,mid,pitch);
-const gaps=[gap];
+gaps=[gap];
 if(cfg.junction){
  const line=p.marketLine?.(cfg.junction)||[];
  // ปลายซอยที่ใกล้แนวตลาด วัดจากแกนเมชถนนจริง ใช้จุดต่อเดิมเมื่อยังไม่มีแนวซอย
@@ -343,8 +389,8 @@ if(cfg.junction){
   gaps.push({lo:at-pitch,hi:at+pitch,width:2*pitch,bank:-bank,opening:cut,reserved:reserved.map(c=>c.idx)});
  }
 }
-const occupied=[];
-const fitsFootprint=(box,pad=.008,ignore=null)=>{
+occupied=[];
+fitsFootprint=(box,pad=.008,ignore=null)=>{
 if(gaps.some(g=>!obbSeparated(g.opening,box,Math.max(.008,pad))))return false;
 if(!(box.hw>0&&box.hl>0&&Number.isFinite(box.x+box.z+box.hw+box.hl)))return!1;
 for(let i=0;i<occupied.length;i++){
@@ -353,7 +399,7 @@ if(!obbSeparated(box,occupied[i],pad))return!1;
 }
 return!0;
 };
-const makeStallBox=(st,struct)=>{
+makeStallBox=(st,struct)=>{
 const b=structBounds(struct,st.row,-st.side);b.cz*=depth;b.hl*=depth;b.physHl*=depth;
 const cs=Math.cos(st.yaw),sn=Math.sin(st.yaw);
 const wp=xform(st.x,st.y,st.z,cs,sn,b.cx,0,b.cz);
@@ -361,13 +407,12 @@ return{x:wp[0],z:wp[2],hw:b.hw,hl:b.hl,physHw:b.physHw,physHl:b.physHl,rx:st.rx,
 };
 
 /* จองพื้นที่บ้านลมขยาย 1.9 เท่า (ค้นหาโซนหัว-ท้ายแบบ Adaptive และตรวจผังชั่วคราวทั้งสองฝั่งก่อนสุ่ม 50:50) */
-let ballPit=null,playgroundOmittedReason=null,bpDisplacedSlots=0,bpEndAudit=null;
-const BP_SCALE=1.9,BP_SIZE=.86*BP_SCALE,BP_RADIUS=.072*BP_SCALE,BP_HALF=.5*BP_SIZE,BP_OUTER=BP_HALF+.03;
+
 const corridorHalf=edgeOff+.23;
 const bpRequired=!!cfg.ballPitRequired;
 const wantBallPit=typeof p.testBallPit==="boolean"?p.testBallPit:(bpRequired||(cfg.ballPitMax>0&&rngLayout()<(cfg.ballPitProb||0)));
 if(wantBallPit){
-const bpTheme=p.testBallPitTheme==="space_adventure"||p.testBallPitTheme==="rainbow_castle"?p.testBallPitTheme:(rngColor()<.5?"space_adventure":"rainbow_castle");
+const bpTheme=p.testBallPitTheme==="space_adventure"||p.testBallPitTheme==="rainbow_castle"?p.testBallPitTheme:resolveSessionBallPitTheme(marketId,rngColor);
 if(!Number.isFinite(surface.water)){
 playgroundOmittedReason="corridor_too_narrow_for_1.9x";
 }else{
@@ -488,10 +533,10 @@ return{status:"BLOCKED",reason:playgroundOmittedReason||"required_playground_no_
 const leftPool=candidates.filter(c=>c.row==="left"&&!c.reserved&&!c.used);
 const rightPool=candidates.filter(c=>c.row==="right"&&!c.reserved&&!c.used);
 const centerPool=candidates.filter(c=>c.row==="center"&&!c.reserved&&!c.used);
-const totalUsableSlots=leftPool.length+rightPool.length+centerPool.length;
-const normalTarget=Math.min(totalUsableSlots,slotBudget);
+totalUsableSlots=leftPool.length+rightPool.length+centerPool.length;
+normalTarget=Math.min(totalUsableSlots,slotBudget);
 let remainingSlots=normalTarget;
-const selectedStalls=[];
+selectedStalls=[];
 const trySelect=c=>{
 if(!c||c.reserved||c.used||remainingSlots<=0)return!1;
 const box={x:c.x,z:c.z,hw:c.hw,hl:c.hl,physHw:c.hw,physHl:c.hl,rx:c.rx,rz:c.rz,tx:c.tx,tz:c.tz,u:c.u,s:c.s,lat:c.lat,tag:"stall",stall:c};
@@ -559,6 +604,7 @@ if(!cand)break;
 if(trySelect(cand)){if(cand.row==="left")lCount++;else if(cand.row==="right")rCount++;else cCount++;}else cand.used=!0;
 }
 
+}
 /* 2. จัดกลุ่มสินค้า 7 หมวด 21 ชนิดพร้อมตรวจฟุตปรินต์จริงก่อนยืนยันทุกแผง (ไม่บังคับซ้อนทับ) */
 const CATALOG=[
 {group:"food",product:"grilled",weight:2.3,structs:["tent","cart","table"]},
@@ -661,7 +707,8 @@ structRemain.cart=Math.max(0,structRemain.cart-iceCreamStalls.length);
 /* จัดลำดับแผงให้วางแถวริมซ้าย-ขวา (เน้นเต็นท์นำสายตา) ก่อนแถวกลาง */
 selectedStalls.sort((a,b)=>(a.row==="center"?1:0)-(b.row==="center"?1:0)||a.u-b.u);
 const tryFitStructOn=(st,structs,ignoreBox)=>{
-const ordered=structs.slice().sort((a,b)=>{
+const baseStructs=st.forceStruct?[st.forceStruct,...structs.filter(x=>x!==st.forceStruct)]:structs.slice();
+const ordered=st.forceStruct?baseStructs:baseStructs.sort((a,b)=>{
 if(st.row==="center"&&structRemain.tarp>0&&(a==="tarp"||b==="tarp"))return a==="tarp"?-1:1;
 const ra=structRemain[a]||0,rb=structRemain[b]||0;
 const ba=(st.row!=="center"&&a==="tent"&&ra>0)?2:0;
@@ -673,7 +720,7 @@ return(a==="tent"?-1:b==="tent"?1:0);
 });
 for(let i=0;i<ordered.length;i++){
 const sc=ordered[i];
-if(sc==="tarp"&&st.row!=="center")continue;
+if(sc==="tarp"&&st.row!=="center"&&st.forceStruct!=="tarp")continue;
 const box=makeStallBox(st,sc);
 if(fitsFootprint(box,.006,ignoreBox))return{struct:sc,box};
 }
@@ -1480,15 +1527,9 @@ if(Number.isFinite(lightParam))return Math.max(0,Math.min(1,lightParam));
 if(Number.isFinite(p.light?.g))return Math.max(0,Math.min(1,p.light.g));
 return 0;
 }
-function applyVisualState(openAlpha,centralGain,lodTier,simTime){
-root.visible=openAlpha>.01;
-const effLight=Math.max(0,Math.min(1,centralGain))*openAlpha;
-matMain.opacity=openAlpha;
-matMain.emissiveIntensity=0;
-if(matBp){matBp.opacity=openAlpha;matBp.emissiveIntensity=0;}
-lampGain.value=centralGain;matBulb.opacity=effLight;
-glowMat.uniforms.uGain.value=effLight;
-if(typeof p.lighting?.setMarketGlowGain==="function")p.lighting.setMarketGlowGain(marketId,openAlpha);
+/* เฟดทยอยทีละกลุ่มอย่างนุ่มนวลสำหรับองค์ประกอบตลาดทั้งหมด */
+const _stagger=(e,t,r)=>{if(e<=t)return 0;if(e>=r)return 1;const n=(e-t)/(r-t);return n*n*(3-2*n)};
+function applyVisualState(openAlpha,centralGain,lodTier,simTime){root.visible=openAlpha>.01;const mainA=cfg.staggerFade?_stagger(openAlpha,0,.74):openAlpha,bpA=cfg.staggerFade?_stagger(openAlpha,.12,.84):openAlpha,lightA=cfg.staggerFade?_stagger(openAlpha,.26,1):openAlpha,effLight=Math.max(0,Math.min(1,centralGain))*lightA;matMain.opacity=mainA,matMain.emissiveIntensity=0,matBp&&(matBp.opacity=bpA,matBp.emissiveIntensity=0),lampGain.value=centralGain,matBulb.opacity=effLight,glowMat.uniforms.uGain.value=effLight,"function"==typeof p.lighting?.setMarketGlowGain&&p.lighting.setMarketGlowGain(marketId,lightA);
 if(smokeMat){smokeMat.uniforms.uTime.value=simTime;smokeMat.uniforms.uAlpha.value=openAlpha*(lodTier<2?1:0);}
 if(mainMesh)mainMesh.visible=lodTier<2;
 if(cableMesh)cableMesh.visible=lodTier===0;
@@ -1553,7 +1594,7 @@ status:"READY",
 marketId,root,seed,rngBehav,rngGroup,
 totalLen,rwScale,edgeOff,gap,
 sampleAt,tangentAt,sampleRoadS,tangentRoadS,groundY,xform,
-finalStalls,occupied,groundObstacles,gateways,gaps,
+finalStalls,occupied,groundObstacles,gateways,gaps,areaWalkGraph,
 ballPit,bpData,bpKidVecs,bounceUniforms,
 marketFixtures,boundCenter,boundRadius,
 stats,
@@ -1562,3 +1603,5 @@ applyVisualState,
 dispose
 };
 }
+/* คืนคู่ธีมบ้านลมประจำเซสชันแบบไม่ขึ้นกับลำดับการโหลด */
+export function getSessionBallPitTheme(e,t){const r=getSessionSeed(t),n=makeRng(r,0x51a7b3c9)()<.5;return"chiang_saen_walking_street"===e?n?"space_adventure":"rainbow_castle":"thursday_klongthom"===e?n?"rainbow_castle":"space_adventure":n?"space_adventure":"rainbow_castle"}
