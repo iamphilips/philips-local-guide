@@ -1343,6 +1343,7 @@ shopSpots.push({x:sp[0],z:sp[2],faceYaw:yaw+(faceDir>0?-.5*Math.PI:.5*Math.PI)})
 let bpData=null,spot=null;
 stretch=1;
 const coarseHouseStart=coarsePos.length;
+let spotlightAudit=null,recvSurf=null;
 if(ballPit){
 const bx=ballPit.x,by=ballPit.y,bz=ballPit.z,yaw=ballPit.yaw,cs=Math.cos(yaw),sn=Math.sin(yaw);
 const sc=ballPit.scale,S=ballPit.size,hS=.5*S,cr=ballPit.radius;
@@ -1461,22 +1462,168 @@ const col=pick(rngColor,ballCols);
 pushLocal(unitIco,bx,by,bz,cs,sn,yaw,lx,floorT+.022+.02*rngColor(),lz,.065,.065,.065,col,0,0,bpBallNearP,bpBallNearC);
 if(k<14)pushLocal(unitIco,bx,by,bz,cs,sn,yaw,lx,floorT+.028,lz,.082,.082,.082,col,0,0,bpBallMidP,bpBallMidC);
 }
-/* เสาเดียวข้างบ้านลมฝั่งตลิ่ง ภายในกรอบเดิม หันหน้าโคมเข้าหากึ่งกลาง */
+/* ตัวช่วยอ่านผิวพื้นดินและผิวถนนที่เรนเดอร์จริง (Read-only) เพื่อใช้ร่วมกันทั้งเสาสปอร์ตไลท์และแสงพื้นตลาด */
+const recvWaterY=Number.isFinite(p.waterLevel)?p.waterLevel:1.07;
+const buildRecvIndex=(minX,maxX,minZ,maxZ)=>{
+const roadTris=[],landTris=[],cell=1.5,rGrid=new Map,lGrid=new Map;
+const addG=(g,t)=>{const x0=Math.floor(t.minX/cell),x1=Math.floor(t.maxX/cell),z0=Math.floor(t.minZ/cell),z1=Math.floor(t.maxZ/cell);for(let gx=x0;gx<=x1;gx++)for(let gz=z0;gz<=z1;gz++){const k=gx+","+gz;let b=g.get(k);if(!b){b=[];g.set(k,b)}b.push(t)}};
+if(p.scene){
+const v0=new THREE.Vector3,v1=new THREE.Vector3,v2=new THREE.Vector3,e1=new THREE.Vector3,e2=new THREE.Vector3,nn=new THREE.Vector3,bb=new THREE.Box3;
+const roadHex=new Set([0x777b80,0xa3a7aa,0x55585c]);
+const isUnderRoot=o=>{let c=o;while(c){if(c===root||c.name==="registry-landmarks")return!0;c=c.parent}return!1};
+p.scene.traverse(o=>{
+if(!o.isMesh||o.isInstancedMesh||!o.visible||!o.geometry?.attributes?.position||isUnderRoot(o))return;
+if(!o.geometry.boundingBox)o.geometry.computeBoundingBox();
+bb.copy(o.geometry.boundingBox).applyMatrix4(o.matrixWorld);
+if(bb.max.x<minX||bb.min.x>maxX||bb.max.z<minZ||bb.min.z>maxZ)return;
+const spanX=bb.max.x-bb.min.x,spanZ=bb.max.z-bb.min.z;
+const isLand=spanX>200&&spanZ>200&&bb.max.y>5;
+const hex=o.material?.color?o.material.color.getHex():-1;
+const isRoad=!isLand&&!o.material?.vertexColors&&roadHex.has(hex);
+if(!isLand&&!isRoad)return;
+const pos=o.geometry.attributes.position,idx=o.geometry.index,mw=o.matrixWorld;
+const cnt=idx?idx.count:pos.count;
+for(let i=0;i+2<cnt;i+=3){
+const ia=idx?idx.getX(i):i,ib=idx?idx.getX(i+1):i+1,ic=idx?idx.getX(i+2):i+2;
+v0.fromBufferAttribute(pos,ia).applyMatrix4(mw);
+v1.fromBufferAttribute(pos,ib).applyMatrix4(mw);
+v2.fromBufferAttribute(pos,ic).applyMatrix4(mw);
+const tMinX=Math.min(v0.x,v1.x,v2.x),tMaxX=Math.max(v0.x,v1.x,v2.x),tMinZ=Math.min(v0.z,v1.z,v2.z),tMaxZ=Math.max(v0.z,v1.z,v2.z);
+if(tMaxX<minX||tMinX>maxX||tMaxZ<minZ||tMinZ>maxZ)continue;
+if(Math.min(v0.y,v1.y,v2.y)<=recvWaterY+.04)continue;
+e1.subVectors(v1,v0);e2.subVectors(v2,v0);nn.crossVectors(e1,e2);
+const nl=nn.length();if(nl<1e-7)continue;
+nn.divideScalar(nl);
+if(isRoad){if(Math.abs(nn.y)<=.15)continue;if(nn.y<0){nn.negate();const sx=v1.x,sy=v1.y,sz=v1.z;v1.copy(v2);v2.set(sx,sy,sz)}}else if(nn.y<=.15)continue;
+const tri={x0:v0.x,y0:v0.y,z0:v0.z,x1:v1.x,y1:v1.y,z1:v1.z,x2:v2.x,y2:v2.y,z2:v2.z,nx:nn.x,ny:nn.y,nz:nn.z,minX:tMinX,maxX:tMaxX,minZ:tMinZ,maxZ:tMaxZ,isRoad};
+if(isRoad){roadTris.push(tri);addG(rGrid,tri)}else{landTris.push(tri);addG(lGrid,tri)}
+}
+});
+}
+const evalTri=(t,x,z)=>{
+const d=(t.z1-t.z2)*(t.x0-t.x2)+(t.x2-t.x1)*(t.z0-t.z2);
+if(Math.abs(d)<1e-9)return null;
+const u=((t.z1-t.z2)*(x-t.x2)+(t.x2-t.x1)*(z-t.z2))/d;
+const v=((t.z2-t.z0)*(x-t.x2)+(t.x0-t.x2)*(z-t.z2))/d;
+const w=1-u-v;
+if(u<-1e-4||v<-1e-4||w<-1e-4)return null;
+const y=u*t.y0+v*t.y1+w*t.y2;
+return Number.isFinite(y)?{y,nx:t.nx,ny:t.ny,nz:t.nz,isRoad:t.isRoad}:null;
+};
+const queryGrid=(g,x,z)=>{
+const b=g.get(Math.floor(x/cell)+","+Math.floor(z/cell));
+if(!b)return null;
+let best=null;
+for(const t of b){
+if(x<t.minX-1e-4||x>t.maxX+1e-4||z<t.minZ-1e-4||z>t.maxZ+1e-4)continue;
+const h=evalTri(t,x,z);
+if(h&&(!best||h.y>best.y))best=h;
+}
+return best;
+};
+const sampleAtXZ=(x,z)=>{
+const r=queryGrid(rGrid,x,z),l=queryGrid(lGrid,x,z);
+if(r&&l)return r.y>=l.y-.02?r:l;
+return r||l;
+};
+return{roadTris,landTris,sampleAtXZ,queryRoad:(x,z)=>queryGrid(rGrid,x,z)};
+};
+/* คำนวณขอบเขตพื้นที่รับแสงและตำแหน่งเสาสปอร์ตไลท์เพื่อสร้างดัชนีผิวรับแสงครั้งเดียว */
+let gMinX=1e9,gMaxX=-1e9,gMinZ=1e9,gMaxZ=-1e9;
+for(const f of marketFixtures){const rr=(f.r||.4)+1.2;gMinX=Math.min(gMinX,f.x-rr);gMaxX=Math.max(gMaxX,f.x+rr);gMinZ=Math.min(gMinZ,f.z-rr);gMaxZ=Math.max(gMaxZ,f.z+rr)}
+if(ballPit){gMinX=Math.min(gMinX,bx-3);gMaxX=Math.max(gMaxX,bx+3);gMinZ=Math.min(gMinZ,bz-3);gMaxZ=Math.max(gMaxZ,bz+3)}
+recvSurf=buildRecvIndex(gMinX,gMaxX,gMinZ,gMaxZ);
+
+/* วางเสาสปอร์ตไลท์บ้านลมแบบหลบสิ่งกีดขวางใช้ร่วมกันทุกตลาด (ตำแหน่งเดิม -> กระจกอีกฝั่ง -> ขยับระยะจำกัด -> งดวางหากไม่ปลอดภัย) */
 const roadPoint=sampleRoadS(ballPit.s);
-const side=-Math.sign((roadPoint.x-bx)*sn+(roadPoint.z-bz)*cs)||-1;
-const px=.16*S,pz=side*(hS+.30*S),poleH=.28*S;
-const lampYaw=yaw+Math.atan2(-px,-pz);
-const tilt=Math.atan2(poleH-.62*S,Math.hypot(px,pz));
-const source=new THREE.Vector3(...xform(bx,by,bz,cs,sn,px,poleH,pz));
-const axis=new THREE.Vector3(bx,by+.62*S,bz).sub(source).normalize();
+const side0=-Math.sign((roadPoint.x-bx)*sn+(roadPoint.z-bz)*cs)||-1;
+const px0=.16*S,pz0=side0*(hS+.30*S),poleH=.28*S;
+const spotTrunks=areaWalkGraph?.treeTrunks||(()=>{
+const arr=[];
+if(p.scene){
+const m4=new THREE.Matrix4,vp=new THREE.Vector3,vq=new THREE.Quaternion,vs=new THREE.Vector3;
+p.scene.traverse(o=>{
+if(!o.isInstancedMesh||o.geometry?.type!=="CylinderGeometry"||!o.count)return;
+for(let i=0;i<o.count;i++){o.getMatrixAt(i,m4);m4.decompose(vp,vq,vs);if(Math.abs(vp.x-bx)>3.5||Math.abs(vp.z-bz)>3.5)continue;const rr=Math.max(vs.x,vs.z);if(rr>=.04&&vs.y>=.25)arr.push({x:vp.x,z:vp.z,r:rr})}
+});
+}
+return arr;
+})();
+const segPtDist=(px,pz,ax,az,bx2,bz2)=>{const dx=bx2-ax,dz=bz2-az,l2=dx*dx+dz*dz;if(l2<1e-8)return Math.hypot(px-ax,pz-az);const t=Math.max(0,Math.min(1,((px-ax)*dx+(pz-az)*dz)/l2));return Math.hypot(px-(ax+dx*t),pz-(az+dz*t))};
+const spotStep=.22,maxShift=Math.max(.44,hS*.55);
+const spotCands=[{px:px0,pz:pz0,mode:"original",disp:0,sidePri:0},{px:px0,pz:-pz0,mode:"mirror",disp:.01,sidePri:1}];
+for(let k=1;k*spotStep<=maxShift+1e-4;k++){
+const sh=k*spotStep;
+for(const sgn of[1,-1]){
+const cpx=px0+sgn*sh;
+if(Math.abs(cpx)>hS+.12)continue;
+spotCands.push({px:cpx,pz:pz0,mode:"shift_orig",disp:sh,sidePri:0});
+spotCands.push({px:cpx,pz:-pz0,mode:"shift_mirror",disp:sh,sidePri:1});
+}
+}
+const spotRejected=[];
+let chosenSpot=null;
+const evalSpotCand=c=>{
+const wPt=xform(bx,by,bz,cs,sn,c.px,0,c.pz),wx=wPt[0],wz=wPt[2];
+const surf=recvSurf.sampleAtXZ(wx,wz);
+if(!surf||!Number.isFinite(surf.y))return{ok:!1,reason:"unsupported_ground"};
+if(surf.y<=recvWaterY+.14)return{ok:!1,reason:"submerged"};
+if(surf.ny<.55)return{ok:!1,reason:"steep_slope"};
+if(surf.isRoad)return{ok:!1,reason:"on_road"};
+const poleBox={x:wx,z:wz,rx:cs,rz:-sn,tx:sn,tz:cs,hw:.13,hl:.13};
+for(const ob of occupied){if(!obbSeparated(poleBox,ob,.08))return{ok:!1,reason:"obstacle_overlap"}}
+for(const tr of spotTrunks){if(Math.hypot(wx-tr.x,wz-tr.z)<tr.r+.38)return{ok:!1,reason:"tree_clearance"}}
+if(areaWalkGraph?.nodes){
+for(const n of areaWalkGraph.nodes){
+if(Math.hypot(wx-n.x,wz-n.z)<.22)return{ok:!1,reason:"walk_node"};
+for(const nb of n.adj){if(nb>n.id){const m=areaWalkGraph.nodes[nb];if(m&&segPtDist(wx,wz,n.x,n.z,m.x,m.z)<.22)return{ok:!1,reason:"walk_edge"}}}
+}
+}
+/* ตรวจแนวลำแสงจากโคมไปยังกึ่งกลางบ้านลมไม่ให้พุ่งชนแผงร้านข้างเคียง */
+let beamClear=!0;
+for(let ti=1;ti<=4&&beamClear;ti++){
+const t=ti*.15,lx=wx+(bx-wx)*t,lz=wz+(bz-wz)*t;
+const bBox={x:lx,z:lz,rx:1,rz:0,tx:0,tz:1,hw:.05,hl:.05};
+for(const st of finalStalls){if(st.box&&!obbSeparated(bBox,st.box,.02)){beamClear=!1;break}}
+}
+return{ok:!0,wx,wz,baseY:surf.y,beamClear};
+};
+/* ประเมินตามลำดับ: ตำแหน่งเดิม -> กระจกอีกฝั่ง -> ขยับระยะจำกัดที่เรียงตามระยะใกล้สุดและลำแสงโปร่ง */
+for(let i=0;i<2;i++){
+const r=evalSpotCand(spotCands[i]);
+if(r.ok&&r.beamClear){chosenSpot={...spotCands[i],...r};break}
+spotRejected.push({mode:spotCands[i].mode,reason:r.ok?"beam_blocked":r.reason});
+}
+if(!chosenSpot){
+const shifts=[];
+for(let i=2;i<spotCands.length;i++){
+const r=evalSpotCand(spotCands[i]);
+if(r.ok)shifts.push({...spotCands[i],...r});
+else spotRejected.push({mode:spotCands[i].mode,reason:r.reason});
+}
+shifts.sort((a,b)=>(a.disp-b.disp)||((b.beamClear?1:0)-(a.beamClear?1:0))||(a.sidePri-b.sidePri));
+if(shifts.length&&shifts[0].beamClear)chosenSpot=shifts[0];
+else if(shifts.length)spotRejected.push({mode:"shift_all",reason:"beam_blocked"});
+}
+if(chosenSpot){
+const lampYaw=yaw+Math.atan2(-chosenSpot.px,-chosenSpot.pz);
+const source=new THREE.Vector3(chosenSpot.wx,chosenSpot.baseY+poleH,chosenSpot.wz);
+const target=new THREE.Vector3(bx,by+.62*S,bz);
+const tilt=Math.atan2(source.y-target.y,Math.hypot(chosenSpot.px,chosenSpot.pz));
+const axis=target.clone().sub(source).normalize();
 const lens=source.clone().addScaledVector(axis,.068);
 for(const [P,C] of [[solidPos,solidCol],[coarsePos,coarseCol]]){
- pushLocal(unitCyl,bx,by,bz,cs,sn,yaw,px,poleH/2,pz,.027,poleH,.027,0x344052,0,0,P,C);
+ pushGeo(unitCyl,chosenSpot.wx,chosenSpot.baseY+poleH/2,chosenSpot.wz,.027,poleH,.027,0x344052,0,0,0,P,C);
  pushGeo(unitBox,source.x,source.y,source.z,.21,.13,.13,0x334155,lampYaw,tilt,0,P,C);
 }
 pushGeo(unitBox,lens.x,lens.y,lens.z,.17,.095,.012,0xfff4df,lampYaw,tilt,0,bulbPos,bulbCol);
 spot={id:marketId+"_bp_spot",x:lens.x,y:lens.y,z:lens.z,r:.42,alpha:.75,tint:[1,.96,.88],axis};
 marketFixtures.push(spot);
+spotlightAudit={status:"PLACED",mode:chosenSpot.mode,wx:+chosenSpot.wx.toFixed(3),baseY:+chosenSpot.baseY.toFixed(3),wz:+chosenSpot.wz.toFixed(3),disp:+chosenSpot.disp.toFixed(3),rejectedCount:spotRejected.length};
+}else{
+spot=null;
+spotlightAudit={status:"BLOCKED_SPOTLIGHT_PLACEMENT",rejected:spotRejected.slice(0,12)};
+}
 bpData={bx,by,bz,yaw,cs,sn,bpFace,rightSign,hS,S,sc,floorT,wallH,deckH,backX,frontX,slideW,slide85,climb15,slideZCenter,climbZCenter,slopeAng,climbSteps,theme:ballPit.theme};
 }
 unitBox.dispose();unitCyl.dispose();unitCone.dispose();unitIco.dispose();
@@ -1618,32 +1765,112 @@ const glowMat=new THREE.ShaderMaterial({
  fragmentShader:"uniform float uGain;varying vec3 shade;varying float spill;void main(){float a=spill*uGain;if(a<.003)discard;gl_FragColor=vec4(shade,a);}"
 });
 ownedMats.push(glowMat);
+/* ฉายแสงพื้นตลาดแนบผิวสามเหลี่ยมจริงของพื้นดินและถนน (ใช้ร่วมกันทุกตลาด ไม่พึ่งแถบถนนกว้างคงที่และไม่ตกค่า 2.5) */
+if(!recvSurf){
+const recvW=Number.isFinite(p.waterLevel)?p.waterLevel:1.07;
+let x0=1e9,x1=-1e9,z0=1e9,z1=-1e9;
+for(const f of marketFixtures){const rr=(f.r||.4)+1.2;x0=Math.min(x0,f.x-rr);x1=Math.max(x1,f.x+rr);z0=Math.min(z0,f.z-rr);z1=Math.max(z1,f.z+rr)}
+const roadTris=[],landTris=[],cell=1.5,rGrid=new Map,lGrid=new Map;
+const addG=(g,t)=>{const a0=Math.floor(t.minX/cell),a1=Math.floor(t.maxX/cell),b0=Math.floor(t.minZ/cell),b1=Math.floor(t.maxZ/cell);for(let gx=a0;gx<=a1;gx++)for(let gz=b0;gz<=b1;gz++){const k=gx+","+gz;let b=g.get(k);if(!b){b=[];g.set(k,b)}b.push(t)}};
+if(p.scene){
+const v0=new THREE.Vector3,v1=new THREE.Vector3,v2=new THREE.Vector3,e1=new THREE.Vector3,e2=new THREE.Vector3,nn=new THREE.Vector3,bb=new THREE.Box3;
+const roadHex=new Set([0x777b80,0xa3a7aa,0x55585c]);
+const isUnderRoot=o=>{let c=o;while(c){if(c===root||c.name==="registry-landmarks")return!0;c=c.parent}return!1};
+p.scene.traverse(o=>{
+if(!o.isMesh||o.isInstancedMesh||!o.visible||!o.geometry?.attributes?.position||isUnderRoot(o))return;
+if(!o.geometry.boundingBox)o.geometry.computeBoundingBox();
+bb.copy(o.geometry.boundingBox).applyMatrix4(o.matrixWorld);
+if(bb.max.x<x0||bb.min.x>x1||bb.max.z<z0||bb.min.z>z1)return;
+const isLand=(bb.max.x-bb.min.x)>200&&(bb.max.z-bb.min.z)>200&&bb.max.y>5;
+const hex=o.material?.color?o.material.color.getHex():-1;
+const isRoad=!isLand&&!o.material?.vertexColors&&roadHex.has(hex);
+if(!isLand&&!isRoad)return;
+const pos=o.geometry.attributes.position,idx=o.geometry.index,mw=o.matrixWorld,cnt=idx?idx.count:pos.count;
+for(let i=0;i+2<cnt;i+=3){
+const ia=idx?idx.getX(i):i,ib=idx?idx.getX(i+1):i+1,ic=idx?idx.getX(i+2):i+2;
+v0.fromBufferAttribute(pos,ia).applyMatrix4(mw);v1.fromBufferAttribute(pos,ib).applyMatrix4(mw);v2.fromBufferAttribute(pos,ic).applyMatrix4(mw);
+const tMinX=Math.min(v0.x,v1.x,v2.x),tMaxX=Math.max(v0.x,v1.x,v2.x),tMinZ=Math.min(v0.z,v1.z,v2.z),tMaxZ=Math.max(v0.z,v1.z,v2.z);
+if(tMaxX<x0||tMinX>x1||tMaxZ<z0||tMinZ>z1||Math.min(v0.y,v1.y,v2.y)<=recvW+.04)continue;
+e1.subVectors(v1,v0);e2.subVectors(v2,v0);nn.crossVectors(e1,e2);const nl=nn.length();if(nl<1e-7)continue;nn.divideScalar(nl);if(isRoad){if(Math.abs(nn.y)<=.15)continue;if(nn.y<0){nn.negate();const sx=v1.x,sy=v1.y,sz=v1.z;v1.copy(v2);v2.set(sx,sy,sz)}}else if(nn.y<=.15)continue;
+const tri={x0:v0.x,y0:v0.y,z0:v0.z,x1:v1.x,y1:v1.y,z1:v1.z,x2:v2.x,y2:v2.y,z2:v2.z,nx:nn.x,ny:nn.y,nz:nn.z,minX:tMinX,maxX:tMaxX,minZ:tMinZ,maxZ:tMaxZ,isRoad};
+if(isRoad){roadTris.push(tri);addG(rGrid,tri)}else{landTris.push(tri);addG(lGrid,tri)}
+}
+});
+}
+const evalTri=(t,x,z)=>{const d=(t.z1-t.z2)*(t.x0-t.x2)+(t.x2-t.x1)*(t.z0-t.z2);if(Math.abs(d)<1e-9)return null;const u=((t.z1-t.z2)*(x-t.x2)+(t.x2-t.x1)*(z-t.z2))/d,v=((t.z2-t.z0)*(x-t.x2)+(t.x0-t.x2)*(z-t.z2))/d,w=1-u-v;if(u<-1e-4||v<-1e-4||w<-1e-4)return null;const y=u*t.y0+v*t.y1+w*t.y2;return Number.isFinite(y)?{y,nx:t.nx,ny:t.ny,nz:t.nz,isRoad:t.isRoad}:null};
+const qG=(g,x,z)=>{const b=g.get(Math.floor(x/cell)+","+Math.floor(z/cell));if(!b)return null;let best=null;for(const t of b){if(x<t.minX-1e-4||x>t.maxX+1e-4||z<t.minZ-1e-4||z>t.maxZ+1e-4)continue;const h=evalTri(t,x,z);if(h&&(!best||h.y>best.y))best=h}return best};
+recvSurf={roadTris,landTris,sampleAtXZ:(x,z)=>{const r=qG(rGrid,x,z),l=qG(lGrid,x,z);return r&&l?(r.y>=l.y-.02?r:l):(r||l)},queryRoad:(x,z)=>qG(rGrid,x,z)};
+}
+const glowFixtures=marketFixtures.filter(f=>f!==spot);
+const fixCell=1.5,fixBin=new Map,unsupportedGlowFixtures=[];
+for(const f of glowFixtures){
+const rr=f.r+.68,x0=Math.floor((f.x-rr)/fixCell),x1=Math.floor((f.x+rr)/fixCell),z0=Math.floor((f.z-rr)/fixCell),z1=Math.floor((f.z+rr)/fixCell);
+for(let gx=x0;gx<=x1;gx++)for(let gz=z0;gz<=z1;gz++){const k=gx+","+gz;let b=fixBin.get(k);if(!b){b=[];fixBin.set(k,b)}b.push(f)}
+if(!recvSurf.sampleAtXZ(f.x,f.z))unsupportedGlowFixtures.push({id:f.id,x:+f.x.toFixed(3),z:+f.z.toFixed(3)});
+}
+const glowStats={fixtures:glowFixtures.length,unsupported:unsupportedGlowFixtures,roadTris:recvSurf.roadTris.length,landTris:recvSurf.landTris.length,nearTris:0,farTris:0};
 function buildGlowMesh(res,name){
- const pos=[],weight=[],tints=[],idx=[],len=totalLen+1.8,along=Math.ceil(len/res),wide=Math.ceil(2.96/res);
- for(let i=0;i<=along;i++){
-  const s=i*len/along-.9,p=sampleRoadS(s),dir=tangentRoadS(s);
-  for(let j=0;j<=wide;j++){
-   const off=(j/wide-.5)*2.96,x=p.x+dir.z*off,z=p.z-dir.x*off;
-   let best=0,tint=tones[1][1];
-   for(const f of marketFixtures){
-    if(f===spot)continue; // ไม่มีวงไฟซ้ำบนพื้นใต้เสา
-    const dx=x-f.x,dz=z-f.z,r=f.r+.68;
-    const d=1-(dx*dx+dz*dz)/(r*r);
-    if(d>best){best=d;tint=f.tint}
-   }
-   tints.push(...tint);const k=weight.length;
-   pos.push(x,groundY(x,z)+.012,z);
-   weight.push(.31*best*best*Math.min(1,j,wide-j,i,along-i));
-   if(i&&j)idx.push(k-wide-2,k-1,k,k-wide-2,k,k-wide-1);
-  }
- }
- const g=new THREE.BufferGeometry;
- g.setAttribute("position",new THREE.Float32BufferAttribute(pos,3));
- g.setAttribute("aTone",new THREE.Float32BufferAttribute(tints,3));
- g.setAttribute("aSpill",new THREE.Float32BufferAttribute(weight,1));
- g.setIndex(idx);ownedGeos.push(g);
- const m=new THREE.Mesh(g,glowMat);m.name=name;m.renderOrder=5;ownedMeshes.add(m);root.add(m);
- return m
+const pos=[],weight=[],tints=[],idx=[];
+const evalLight=(x,z)=>{
+const b=fixBin.get(Math.floor(x/fixCell)+","+Math.floor(z/fixCell));
+if(!b)return{w:0,t:tones[1][1]};
+let best=0,tint=tones[1][1];
+for(let i=0;i<b.length;i++){
+const f=b[i],dx=x-f.x,dz=z-f.z,r=f.r+.68,d=1-(dx*dx+dz*dz)/(r*r);
+if(d>best){best=d;tint=f.tint}
+}
+return{w:.31*best*best,t:tint};
+};
+const triHitsFixture=t=>{
+const x0=Math.floor(t.minX/fixCell),x1=Math.floor(t.maxX/fixCell),z0=Math.floor(t.minZ/fixCell),z1=Math.floor(t.maxZ/fixCell);
+for(let gx=x0;gx<=x1;gx++)for(let gz=z0;gz<=z1;gz++)if(fixBin.has(gx+","+gz))return!0;
+return!1;
+};
+const allRecv=[...recvSurf.roadTris,...recvSurf.landTris];
+for(let ti=0;ti<allRecv.length;ti++){
+const t=allRecv[ti];
+if(!triHitsFixture(t))continue;
+const e01=Math.hypot(t.x1-t.x0,t.z1-t.z0),e12=Math.hypot(t.x2-t.x1,t.z2-t.z1),e20=Math.hypot(t.x0-t.x2,t.z0-t.z2);
+const nSub=Math.max(1,Math.min(24,Math.ceil(Math.max(e01,e12,e20)/res)));
+const rowOff=[],gridX=[],gridY=[],gridZ=[],gridW=[],gridT=[];
+for(let i=0;i<=nSub;i++){
+rowOff.push(gridX.length);
+const u=i/nSub;
+for(let j=0;j<=nSub-i;j++){
+const v=j/nSub,w=1-u-v;
+const px=u*t.x0+v*t.x1+w*t.x2,py=u*t.y0+v*t.y1+w*t.y2,pz=u*t.z0+v*t.z1+w*t.z2;
+const ev=evalLight(px,pz);
+gridX.push(px+t.nx*.012);gridY.push(py+t.ny*.012);gridZ.push(pz+t.nz*.012);
+gridW.push(ev.w);gridT.push(ev.t);
+}
+}
+const emitTri=(a,b,c)=>{
+if(gridW[a]<=.003&&gridW[b]<=.003&&gridW[c]<=.003)return;
+if(!t.isRoad){
+const cx=(gridX[a]+gridX[b]+gridX[c])/3,cy=(gridY[a]+gridY[b]+gridY[c])/3-.012,cz=(gridZ[a]+gridZ[b]+gridZ[c])/3;
+const rd=recvSurf.queryRoad(cx,cz);
+if(rd&&rd.y>=cy-.02)return;
+}
+const base=weight.length;
+for(const k of[a,b,c]){pos.push(gridX[k],gridY[k],gridZ[k]);weight.push(gridW[k]);tints.push(gridT[k][0],gridT[k][1],gridT[k][2])}
+idx.push(base,base+1,base+2);
+};
+for(let i=0;i<nSub;i++){
+const r0=rowOff[i],r1=rowOff[i+1],cols=nSub-i;
+for(let j=0;j<cols;j++){
+emitTri(r0+j,r1+j,r0+j+1);
+if(j+1<cols)emitTri(r0+j+1,r1+j,r1+j+1);
+}
+}
+}
+if(res<.2)glowStats.nearTris=idx.length/3;else glowStats.farTris=idx.length/3;
+const g=new THREE.BufferGeometry;
+g.setAttribute("position",new THREE.Float32BufferAttribute(pos,3));
+g.setAttribute("aTone",new THREE.Float32BufferAttribute(tints,3));
+g.setAttribute("aSpill",new THREE.Float32BufferAttribute(weight,1));
+g.setIndex(idx);ownedGeos.push(g);
+const m=new THREE.Mesh(g,glowMat);m.name=name;m.renderOrder=5;ownedMeshes.add(m);root.add(m);
+return m;
 }
 const glowNearMesh=buildGlowMesh(.135,"market-glow-near"),glowFarMesh=buildGlowMesh(.28,"market-glow-far");
 glowFarMesh.visible=false;
@@ -1791,7 +2018,7 @@ ballPitScale:ballPit?.scale||0,
 ballPitSize:ballPit?.size||0,
 ballPitRadius:ballPit?.radius||0,
 playgroundOmittedReason,
-fixtureCount:marketFixtures.length,
+fixtureCount:marketFixtures.length,spotlightAudit,glowStats,
 publicStreetLamps:0,
 overlapCount,
 totalLen:+totalLen.toFixed(4),
