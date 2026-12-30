@@ -951,9 +951,10 @@ vendorSpots.push({x:vp[0],y:footY,seatTopWorld,z:vp[2],yaw:yaw+(faceDir>0?.5*Mat
 const sp=xform(ox,oy,oz,cs,sn,faceDir*(hw+.17),0,0);
 shopSpots.push({x:sp[0],z:sp[2],faceYaw:yaw+(faceDir>0?-.5*Math.PI:.5*Math.PI)});
 }
-/* ลบโคมไฟถนนสาธารณะที่ระบบตลาดสร้างขึ้นออกทั้งหมด คงไว้เฉพาะไฟร้านค้าและไฟ 4 มุมบ้านลม */
+/* ลบโคมไฟถนนสาธารณะที่ระบบตลาดสร้างขึ้นออกทั้งหมด คงไว้เฉพาะไฟร้านค้าและสปอร์ตไลท์บ้านลมเสาเดียว */
 
-let bpData=null;
+let bpData=null,spot=null;
+const coarseHouseStart=coarsePos.length;
 if(ballPit){
 const bx=ballPit.x,by=ballPit.y,bz=ballPit.z,yaw=ballPit.yaw,cs=Math.cos(yaw),sn=Math.sin(yaw);
 const sc=ballPit.scale,S=ballPit.size,hS=.5*S,cr=ballPit.radius;
@@ -1047,25 +1048,25 @@ const col=pick(rngColor,ballCols);
 pushLocal(unitIco,bx,by,bz,cs,sn,yaw,lx,floorT+.022+.02*rngColor(),lz,.065,.065,.065,col,0,0,bpBallNearP,bpBallNearC);
 if(k<14)pushLocal(unitIco,bx,by,bz,cs,sn,yaw,lx,floorT+.028,lz,.082,.082,.082,col,0,0,bpBallMidP,bpBallMidC);
 }
-/* ไฟเสาเล็ก 4 มุมบ้านลม (ปรับพิกัดตามมุมขนาดใหม่ แต่คงขนาดหลอดเล็ก ไม่ใช่ไฟถนน) */
-for(const sx of[-1,1])for(const sz of[-1,1]){
-const px=sx*(hS+.025),pz=sz*(hS+.025);
-const poleH=.44*sc;
-pushLocal(unitCyl,bx,by,bz,cs,sn,yaw,px,.5*poleH,pz,.020,poleH,.020,0x334155);
-pushLocal(unitIco,bx,by,bz,cs,sn,yaw,px,poleH+.018,pz,.038,.040,.038,WARM_BULB,0,0,bulbPos,bulbCol);
+/* เสาเดียวข้างบ้านลมฝั่งถนน ภายในกรอบเดิม หันหน้าโคมเข้าหากึ่งกลาง */
+const roadPoint=sampleRoadS(ballPit.s);
+const side=Math.sign((roadPoint.x-bx)*sn+(roadPoint.z-bz)*cs)||1;
+const px=.18*S,pz=side*(hS+.015),poleH=1.08*S;
+const lampYaw=yaw+Math.atan2(-px,-pz);
+const tilt=Math.atan2(poleH-.21*S,Math.hypot(px,pz));
+const source=new THREE.Vector3(...xform(bx,by,bz,cs,sn,px,poleH,pz));
+const axis=new THREE.Vector3(bx,by+.21*S,bz).sub(source).normalize();
+const lens=source.clone().addScaledVector(axis,.043);
+for(const [P,C] of [[solidPos,solidCol],[coarsePos,coarseCol]]){
+ pushLocal(unitCyl,bx,by,bz,cs,sn,yaw,px,poleH/2,pz,.027,poleH,.027,0x344052,0,0,P,C);
+ pushGeo(unitBox,source.x,source.y,source.z,.206,.128,.08,0x334155,lampYaw,tilt,0,P,C);
 }
+pushGeo(unitBox,lens.x,lens.y,lens.z,.17,.092,.01,0xfff4df,lampYaw,tilt,0,bulbPos,bulbCol);
+spot={id:marketId+"_bp_spot",x:lens.x,y:lens.y,z:lens.z,r:.32,alpha:.33,tint:[1,.96,.88],axis};
+marketFixtures.push(spot);
 bpData={bx,by,bz,yaw,cs,sn,bpFace,rightSign,hS,S,sc,floorT,wallH,deckH,backX,frontX,slideW,slide85,climb15,slideZCenter,climbZCenter,slopeAng,climbSteps,theme:ballPit.theme};
 }
 unitBox.dispose();unitCyl.dispose();unitCone.dispose();unitIco.dispose();
-
-if(ballPit&&bpData){
-const{bx,by,bz,cs,sn,hS,sc}=bpData;
-for(const sx of[-1,1])for(const sz of[-1,1]){
-const px=sx*(hS+.025),pz=sz*(hS+.025),poleH=.44*sc;
-const wp=xform(bx,by,bz,cs,sn,px,poleH+.018,pz);
-marketFixtures.push({id:marketId+"_bp_"+(sx>0?"p":"n")+(sz>0?"p":"n"),x:wp[0],y:wp[1],z:wp[2],r:.48,alpha:.9,tint:[1,.82,.48]});
-}
-}
 
 /* จับคู่ vendorAnchor ที่สร้างจากโครงสร้างร้านค้าจริงเข้ากับ finalStalls 1:1 (100% Fixed Vendors) */
 for(let i=0;i<finalStalls.length;i++){
@@ -1088,12 +1089,24 @@ function reflected(sh){
  sh.vertexShader="attribute float aLamp; varying float lampWeight;\n"+sh.vertexShader.replace("#include <color_vertex>","#include <color_vertex>\n lampWeight=aLamp;");
  sh.fragmentShader="uniform float marketLamp; varying float lampWeight;\n"+sh.fragmentShader.replace("#include <opaque_fragment>","outgoingLight+=diffuseColor.rgb*marketLamp*lampWeight;\n#include <opaque_fragment>");
 }
+/* อบกรวยแสงขอบนุ่มลงใน aLamp เดิมครั้งเดียว จำกัดแสงไว้ที่บ้านลมทุก LOD */
 function lampWeights(arr){
+ const house=arr===bpWallPos||arr===bpBallNearP||arr===bpBallMidP;
  const result=new Uint8Array(arr.length/3);
  for(let i=0;i<arr.length;i+=3){
   let closest=0;
   for(const f of marketFixtures){
    const dy=arr[i+1]-f.y,dx=arr[i]-f.x,dz=arr[i+2]-f.z;
+   if(f===spot){
+    if(house||arr===coarsePos&&i>=coarseHouseStart){
+     const dist=Math.hypot(dx,dy,dz),axis=f.axis;
+     const cosine=(dx*axis.x+dy*axis.y+dz*axis.z)/Math.max(dist,.001);
+     const cone=THREE.MathUtils.smoothstep(cosine,.46,.92);
+     const fade=1-.19*THREE.MathUtils.smoothstep(dist,.55*bpData.S,1.65*bpData.S);
+     closest=Math.max(closest,(.47+.20*cone)*fade);
+    }
+    continue;
+   }
    const r=f.r+.36,w=1-(dx*dx+dy*dy+dz*dz)/(r*r);
    if(w>closest)closest=w;
   }
@@ -1200,6 +1213,7 @@ function buildGlowMesh(res,name){
    const off=(j/wide-.5)*2.96,x=p.x+dir.z*off,z=p.z-dir.x*off;
    let best=0;
    for(const f of marketFixtures){
+    if(f===spot)continue; // ไม่มีวงไฟซ้ำบนพื้นใต้เสา
     const dx=x-f.x,dz=z-f.z,r=f.r+.68;
     const d=1-(dx*dx+dz*dz)/(r*r);
     if(d>best)best=d
