@@ -104,7 +104,7 @@ if(!market.areaWalkGraph)for(let s=1.45;s<totalLen-1.45;s+=step){
 
 const vendorCount=finalStalls.length;
 const childCount=ballPit?(3+Math.floor(rngBehav()*3)):0;
-const maxVisitors=Math.max(24,Math.min(48,Number.isFinite(cfg.visitorPoolMax)?cfg.visitorPoolMax:38));
+const maxVisitors=(market.areaWalkGraph&&marketId==="thursday_klongthom")?Math.max(8,Math.min(24,Number.isFinite(cfg.visitorPoolMax)?cfg.visitorPoolMax:16)):Math.max(24,Math.min(48,Number.isFinite(cfg.visitorPoolMax)?cfg.visitorPoolMax:38));
 const unregisterZone=registerBalloonZone(market);
 const totalPool=vendorCount+childCount+maxVisitors;
 const pool=humans(THREE,root,cfg.poolName||"ผู้ฅนถนนคนเดิน",totalPool,0,7);
@@ -507,7 +507,7 @@ function traffic(dt,opening,inView,tier){
  }else free.push(v);
  const cb=crowdBudget.update(marketId,dt,load, totalPool,protectedCount,minProtected);
  const left=opening?Math.max(0,cb.target-minProtected-ordered.length):0;
- if(initial&&opening){initial=false;warmStart(Math.max(8,Math.round(left*.6)));nextEntry=simTime+2.5+rngBehav()*2.5}
+ if(initial&&opening){initial=false;const initCnt=areaG?Math.min(left,Array.isArray(cfg.initialActiveVisitors)?cfg.initialActiveVisitors[0]+Math.floor(rngBehav()*(cfg.initialActiveVisitors[1]-cfg.initialActiveVisitors[0]+1)):8+Math.floor(rngBehav()*3)):Math.max(8,Math.round(left*.6));warmStart(initCnt);nextEntry=simTime+2.5+rngBehav()*2.5}
  else if(left>0&&simTime>=nextEntry){
  if(areaG){const cnt=Math.min(left,cb.budget>=2&&rngBehav()<.45?2:1);let ok=0;for(let k=0;k<cnt;k++)if(_areaSpawnGate())ok++;if(ok){crowdBudget.consume(marketId,ok);nextEntry=simTime+2.4+rngBehav()*3.2}else nextEntry=simTime+1.5}
  else{  pending??=intention(Math.min(4,cb.target-minProtected));
