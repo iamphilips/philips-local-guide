@@ -15,7 +15,9 @@ visitorPoolMax:38,
 implement:!0,
 schedule:"existing_golden_night",
 /* ขยายตามแนวเดิมของ 1129 ผ่านแยกหนองมูต โดยคงหัวตลาดและปากทางโป๊ะ */
-bounds:{startLat:20.27485,startLng:100.08815,endLat:20.27929,endLng:100.08816},
+minMerchantSpanM:500,
+adaptiveEndZone:!0,
+bounds:{startLat:20.27485,startLng:100.08815,endLat:20.27975,endLng:100.08810},
 reviewMeta:{
 name:"ถนนคนเดินเชียงแสน",
 nameEn:"Chiang Saen Walking Street",
