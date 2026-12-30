@@ -15,7 +15,7 @@ function roll(seed){
  let h=Math.imul(seed^(seed>>>16),0x7feb352d);
  h=Math.imul(h^(h>>>15),0x846ca68b);return ((h^(h>>>16))>>>0)/4294967296;
 }
-const CHANCE=.6,MIN_HOLD=10,SPREAD=8,SHARDS=5,DECAY=1.2;
+const CHANCE=.6,MIN_HOLD=10,SPREAD=8,SHARDS=9,DECAY=1.2;
 export function createBalloons(T,map,clock,camera,canvas,controls,sound){
  const scene=map.scene,ceiling=controls.maxDistance+map.BASE_MAX_HEIGHT*map.state.heightScale+2;
  // เผื่อทุกช่องผู้ถือ และลูกลอยจากการรับเข้าใหม่ตามงบตลอดเวลาไต่ถึงเพดาน
@@ -173,18 +173,18 @@ export function createBalloons(T,map,clock,camera,canvas,controls,sound){
     if(now>=p.due&&now>=p.check){
      p.mode="READY";p.check=now+.25;
      if(!ag.busy&&!ag.item&&!ag.queue&&!ag.slot&&!ag.client&&!ag.sit&&p.alpha>.99&&clear(p,0,2,0)){
-      detach(p);p.mode="FLYING";p.start=now;p.vy=0;stats.released++;
+      detach(p);p.mode="FLYING";p.start=now;p.startY=p.y;p.vy=0;stats.released++;
      }else if(!p.reported){stats.blocked++;p.reported=true}
     }
    }
    if(p.mode==="FLYING"){
-    const t=now-p.start,blend=1-Math.exp(-3*dt);
-    const vx=.18+.09*Math.cos(.72*t+p.phase),vz=.12*Math.sin(.6*t+p.phase)+.06;
-    p.vx+=(vx-p.vx)*blend;p.vz+=(vz-p.vz)*blend;p.vy+=(.82-p.vy)*blend;
+    const t=now-p.start,blend=1-Math.exp(-2.2*dt);
+    const vx=.08+.045*Math.cos(.72*t+p.phase),vz=.055*Math.sin(.6*t+p.phase)+.025;
+    p.vx+=(vx-p.vx)*blend;p.vz+=(vz-p.vz)*blend;p.vy+=(.20-p.vy)*blend;
     if(!clear(p,p.vx*1.5,1.3,p.vz*1.5)){
      let ok=false;
      for(let j=0;j<9;j++){
-      const a=p.phase+j*.785398,x=j===0?0:.36*Math.cos(a),z=j===0?0:.36*Math.sin(a);
+      const a=p.phase+j*.785398,x=j===0?0:.22*Math.cos(a),z=j===0?0:.22*Math.sin(a);
       if(!clear(p,x,.85,z))continue;
       p.vx+=(x-p.vx)*blend;p.vz+=(z-p.vz)*blend;
       if(!clear(p,p.vx*Math.max(.17,dt),p.vy*dt,p.vz*Math.max(.17,dt))){p.vx=x;p.vz=z}
@@ -193,7 +193,9 @@ export function createBalloons(T,map,clock,camera,canvas,controls,sound){
      if(!ok){p.vx=p.vz=p.vy=0}
     }
     if(t>0){p.x+=dt*p.vx;p.y+=dt*p.vy;p.z+=dt*p.vz;}
-    if(p.y>ceiling){retire(i);continue}
+    const fadeEnd=Math.min(ceiling,(p.startY||0)+12);
+    if(p.y>fadeEnd-4)p.alpha=Math.max(0,(fadeEnd-p.y)/4);
+    if(p.y>=fadeEnd||p.alpha<=.005){retire(i);continue}
    }
    if(p.alpha<.001)continue;
    pos.set(p.x,p.y,p.z);
@@ -207,7 +209,7 @@ export function createBalloons(T,map,clock,camera,canvas,controls,sound){
    if(a>=r.life){spares.push(r);fx[i]=fx[fx.length-1];fx.pop();continue}
    pos.set(r.x+r.dx*a+.05*a*a,r.y+r.dy*a-.56*a*a,r.z+r.dz*a);
    if(!frustum.intersectsSphere(sphere.set(pos,.05))||camera.position.distanceToSquared(pos)>2500)continue;
-   rot.setFromAxisAngle(axis,r.phase+a*7);scale.set(.017,.009,.004);push(bits,r,(1-a/r.life)**1.4);
+   rot.setFromAxisAngle(axis,r.phase+a*7);scale.set(.034,.02,.01);push(bits,r,(1-a/r.life)**1.4);
   }
   for(const b of all){
    const m=b.mesh;m.visible=m.count>0;
@@ -239,8 +241,9 @@ export function createBalloons(T,map,clock,camera,canvas,controls,sound){
   for(const b of bodies)for(let i=0;i<b.mesh.count;i++){
    const p=b.ids[i];if(!p||b.tokens[i]!==p.id||p.mode==="POPPED"||p.mode==="RETIRED"||p.alpha<.1)continue;
    pos.set(p.x+.013*p.scale*Math.sin(time.value*2.3+p.phase),p.y,p.z+.008*p.scale*Math.cos(time.value*1.679+p.phase));
-   const hit=ray.ray.intersectSphere(sphere.set(pos,.095*p.scale),scale);
-   if(hit){const dist=surfaceHit(p,b.mesh.geometry);if(dist<best){best=dist;found=p}}
+   const hitR=Math.max(.22,ray.ray.origin.distanceTo(pos)*.024);
+   const hit=ray.ray.intersectSphere(sphere.set(pos,hitR),scale);
+   if(hit){const dist=scale.distanceTo(ray.ray.origin);if(dist<best){best=dist;found=p}}
   }
   if(!found)return 0;
   ray.far=best-.001;
@@ -261,9 +264,9 @@ export function createBalloons(T,map,clock,camera,canvas,controls,sound){
   let floor=map.getElevationAtXZ(p.x,p.z);
   for(const m of zones){const h=m.groundY(p.x,p.z);if(Number.isFinite(h))floor=Math.max(floor,h)}
   for(let j=0;j<SHARDS&&spares.length;j++){
-   const a=p.phase+j*2.4,dy=.14+.07*j;
+   const a=p.phase+j*(6.283/SHARDS),dy=.22+.06*j;
    const life=Math.min(DECAY,(dy+Math.sqrt(dy*dy+2.24*Math.max(0,p.y-floor-.03)))/1.12);
-   fx.push(Object.assign(spares.pop(),{x:p.x,y:p.y,z:p.z,dx:.105*Math.cos(a),dy,dz:.105*Math.sin(a),phase:a,color:p.color,start:clock.seconds,life}));
+   fx.push(Object.assign(spares.pop(),{x:p.x,y:p.y,z:p.z,dx:.24*Math.cos(a),dy,dz:.24*Math.sin(a),phase:a,color:p.color,start:clock.seconds,life}));
   }
   sound();return true;
  }
