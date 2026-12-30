@@ -1,15 +1,5 @@
-/* ค่ากำหนดตลาดคลองถมวันพฤหัสบดี (ปิดใช้งาน — ห้ามลงทะเบียนใน registry.json และห้ามสร้างวัตถุในฉากจนกว่าจะอนุมัติพิกัดจริง) */
-export const MARKET_CONFIG={
-id:"thursday_klongthom",
-name:"ตลาดคลองถม",
-active:!1,
-implement:!1,
-rows:5,
-schedule:"Thursday evening/night",
-identity:"Open stalls, umbrellas, tarps and carts into private market property",
-playgroundMax:1,
-ballPitProb:.45,
-coordinates:null,
-reference:"https://maps.app.goo.gl/sYujthtTztdVpmqUA"
-};
-export default function buildThursdayKlongthom(){return null;}
+import{buildMarketCore}from"../core/ระบบตลาด.js";import{createMarketWalk}from"../core/ระบบการเดินตลาด.js";
+/* ค่ากำหนดตลาดคลองถมเชียงแสน (ผังรูปตัว b 1/3 แปลงติดถนนรอบเวียง 1 แถวหน้ายื่นซ้าย 3 ล็อก + 5 แถวใน + 3 ช่องเดิน + บ้านลมซ้าย/ขวา) */
+export const MARKET_CONFIG={id:"thursday_klongthom",rootName:"chiang-saen-klongthom",poolName:"ผู้ฅนตลาดคลองถมเชียงแสน",name:"ตลาดคลองถมเชียงแสน",implement:!0,schedule:"existing_golden_night",layoutMode:"area_b_plot",rows:5,stallRange:[30,60],visitorPoolMax:24,ballPitRequired:!0,ballPitMax:1,ballPitProb:1,staggerFade:!0,frontage:{rows:1,leftExtensionSlots:3,groundRatio:.8,tableRatio:.2,openings:3},roadAnchor:{startLat:20.284091,startLng:100.085559,endLat:20.284148,endLng:100.087961},boundaryPolygon:[[20.284091,100.085559],[20.284148,100.087961],[20.282574,100.088003],[20.282528,100.086068],[20.283811,100.086034],[20.2838,100.085567]],accessRoadName:"รอบเวียง",reviewMeta:{name:"ตลาดคลองถมเชียงแสน",nameEn:"Chiang Saen Klong Thom Market",typeKey:"typeMonument",reviewEnabled:!0,geoId:"20.283438-100.086063-kt01",placeId:"ChIJ1yEo8NNE1jARwno1kKy4fQA",lat:20.283438,lng:100.086063,mapsUrl:"https://maps.app.goo.gl/Zkea4qpFBotszJHp9"}};
+/* ตัวห่อตลาดคลองถมเชียงแสน ใช้แม่แบบตลาด ระบบการเดินตลาด และเฟดทยอยส่วนกลางชุดเดียวกับถนนคนเดินเชียงแสน */
+export default function buildThursdayKlongthom(e,t,r,n,o={}){const a=MARKET_CONFIG;if(!a.implement)return null;const s=o.group||o.monumentGroup;if(!o.THREE||!s)return null;const i=s.children.find(e=>e?.name===a.rootName);if(i){try{i.userData?.dispose?.()}catch{}i.removeFromParent()}const l=buildMarketCore(a,o);if(!l)return null;if("BLOCKED"===l.status)return console.warn(l.reason),{status:"BLOCKED",reason:l.reason,root:null,update:()=>{},dispose:()=>{},stats:l};const c=createMarketWalk(l,a,o);if("BLOCKED"===c.status)return l.dispose(),console.warn(c.reason),c;let u=!1;const d=(e,t,r,n)=>{u||c.update(e,t,r,n)},p=()=>{if(!u){if(u=!0,Array.isArray(o.updaters)){const e=o.updaters.indexOf(d);e>=0&&o.updaters.splice(e,1)}c.dispose(),l.dispose()}},m=()=>({...l.stats,walk:c.getStats()});return l.root.userData.dispose=p,l.root.userData.getStats=m,{status:"READY",root:l.root,update:d,dispose:p,getStats:m,stats:l.stats}}
