@@ -1,11 +1,11 @@
 /* การเดินเรือบรรทุกและหลีกเลี่ยงการชน — ใช้สถานะและตัวแปรร่วมจากแผนที่เดิม */
 export function*open(t){
 /* การเดินเรือบรรทุกและหลีกเลี่ยงการชน */
-function e(){if(t.cargoLanes=[],t.cargoBoot=!0,!t.cargoPath)return;const e=t.cargoPath.getLength(),o=t.cargoStart*e+20;for(const n of[1,-1]){const r=[];for(let a=-t.runLength;a<=t.runLength;a+=2){const g=(o+a)/e,i=t.cargoPath.getPointAt(g),c=t.cargoPath.getPointAt(g+.008).sub(t.cargoPath.getPointAt(g-.008)).normalize();r.push(i.addScaledVector(new t.THREE.Vector3(-c.z,0,c.x),1.32*n))}const a=new t.THREE.CatmullRomCurve3(r);a.arcLengthDivisions=700,t.cargoLanes.push(a)}}Object.defineProperties(t,{at:{get:()=>a},sailing:{get:()=>n},buildLanes:{get:()=>e,set:t=>{e=t}},updateCargo:{get:()=>r,set:t=>{r=t}}}),yield;const o=(e,o,n)=>{e.dir=n,e.s=o,e.age=0,e.path=t.cargoLanes[n>0?0:1],e.g.visible=!0,t.varyCargo(e.g,n)},n=(e,o)=>e.path.getPointAt(t.THREE.MathUtils.clamp((e.s+t.speed*o*e.dir+t.runLength)/(2*t.runLength),0,1));function r(e,n,r){if(!t.cargoLanes.length)return;const a=2===t.loadLevel?3:r?5:6;if(n&&t.cargoBoot&&!t.draining.length){t.cargoBoot=!1;for(let e=0;e<a;e++)o(t.cargoFleet[e],[16,-22,-100,94,132,-138][e],e%2?-1:1)}for(const o of t.cargoFleet){if(!o.g.visible)continue;o.s+=t.speed*o.dir*e,o.age+=e;const n=t.runLength-o.s*o.dir;t.placeBoat(o.g,o.path,t.THREE.MathUtils.clamp((o.s+t.runLength)/(2*t.runLength),0,1),o.dir),o.renderAlpha=Math.min(o.age/3,n/(5*t.speed)),n<=0?(o.g.visible=!1,o.dir=-o.dir):t.boatMoving=!0}if(n||t.cargoFleet.some(t=>t.g.visible)||(t.cargoBoot=!0),!n||t.draining.length||t.cargoBoot)return;const g=t.cargoFleet.filter(t=>t.g.visible);if(g.length>=a)return;const i=t.cargoFleet.find(t=>!t.g.visible);for(const e of[i.dir||1,-(i.dir||1)])if(g.every(o=>o.dir!==e||t.runLength+o.s*e>94)){o(i,-e*t.runLength,e),t.placeBoat(i.g,i.path,e>0?0:1,e),i.renderAlpha=0,t.fadeObject(i.g,0);break}}const a=(e,o)=>e.path.getPointAt(t.THREE.MathUtils.clamp(o/e.duration,0,1))}
-/* ระบบสร้างโมเดลเรือบรรทุกสินค้า 3 ตระกูล 5 แบบ สินค้าผ้าใบ สปอร์ตไลท์ผิวน้ำจากแกนเลนส์จริง และไฟยอดเสาสีแดง — แยกออกจากบล็อกเดินเรืออย่างสมบูรณ์ */
+function e(){if(t.cargoLanes=[],t.cargoBoot=!0,!t.cargoPath)return;const e=t.cargoPath.getLength(),o=t.cargoStart*e+20;for(const n of[1,-1]){const r=[];for(let a=-t.runLength;a<=t.runLength;a+=2){const g=(o+a)/e,i=t.cargoPath.getPointAt(g),c=t.cargoPath.getPointAt(g+.008).sub(t.cargoPath.getPointAt(g-.008)).normalize();r.push(i.addScaledVector(new t.THREE.Vector3(-c.z,0,c.x),1.32*n))}const a=new t.THREE.CatmullRomCurve3(r);a.arcLengthDivisions=700,t.cargoLanes.push(a)}}Object.defineProperties(t,{at:{get:()=>a},sailing:{get:()=>n},buildLanes:{get:()=>e,set:t=>{e=t}},updateCargo:{get:()=>r,set:t=>{r=t}}}),yield;const o=(e,o,n)=>{e.dir=n,e.s=o,e.age=0,e.path=t.cargoLanes[n>0?0:1],e.g.visible=!0,t.varyCargo(e.g,n),e.curSpeed=e.g.userData.targetSpeed??t.speed},n=(e,o)=>e.path.getPointAt(t.THREE.MathUtils.clamp((e.s+(e.curSpeed??t.speed)*o*e.dir+t.runLength)/(2*t.runLength),0,1));function r(e,n,r){if(!t.cargoLanes.length)return;const a=2===t.loadLevel?3:r?5:6;if(n&&t.cargoBoot&&!t.draining.length){t.cargoBoot=!1;for(let e=0;e<a;e++)o(t.cargoFleet[e],[16,-22,-100,94,132,-138][e],e%2?-1:1)}for(const o of t.cargoFleet){if(!o.g.visible)continue;const ud=o.g.userData,baseTgt=ud.targetSpeed??t.speed;let cap=baseTgt;for(const u of t.cargoFleet){if(u===o||!u.g.visible||u.dir!==o.dir)continue;const gap=(u.s-o.s)*o.dir;if(gap>0&&gap<94)cap=Math.min(cap,Math.max(0,(u.curSpeed??t.speed)*Math.min(1,(gap-18)/76)))}let cur=o.curSpeed??baseTgt;const loadM=1+.5*Math.max(0,Math.min(1,ud.cargoFrac??0)),tau=(cap>=cur?ud.tauAcc??4:ud.tauDec??2.5)*loadM;cur=cap<cur&&cap<baseTgt?cap:cur+(cap-cur)*(1-Math.exp(-e/Math.max(.1,tau))),cur=Math.min(cur,cap),o.curSpeed=cur,o.s+=cur*o.dir*e,o.age+=e;const n=t.runLength-o.s*o.dir;t.placeBoat(o.g,o.path,t.THREE.MathUtils.clamp((o.s+t.runLength)/(2*t.runLength),0,1),o.dir),o.renderAlpha=Math.min(o.age/3,n/(5*Math.max(.2,cur))),n<=0?(o.g.visible=!1,o.dir=-o.dir):t.boatMoving=!0}if(n||t.cargoFleet.some(t=>t.g.visible)||(t.cargoBoot=!0),!n||t.draining.length||t.cargoBoot)return;const g=t.cargoFleet.filter(t=>t.g.visible);if(g.length>=a)return;const i=t.cargoFleet.find(t=>!t.g.visible);for(const e of[i.dir||1,-(i.dir||1)])if(g.every(o=>o.dir!==e||t.runLength+o.s*e>94)){o(i,-e*t.runLength,e),t.placeBoat(i.g,i.path,e>0?0:1,e),i.renderAlpha=0,t.fadeObject(i.g,0);break}}const a=(e,o)=>e.path.getPointAt(t.THREE.MathUtils.clamp(o/e.duration,0,1))}
+/* ระบบสร้างโมเดลเรือบรรทุกสินค้า 3 ตระกูล 5 แบบ สินค้าผ้าใบ แสง LED 5750K (โคม+ลำแสง+ผิวน้ำรวมแบบ Bounded Union) ความเฉื่อย และคลื่นประจำลำ */
 import{level as centralTier}from"../core/ระบบผู้คน.js";
-/* พารามิเตอร์อ้างอิงสปอร์ตไลท์ (ใช้สีแสงกลางจากระบบแสง #ffdfa6 และระยะอ้างอิงความยาวเรือ 1.6 เท่า รอปรับหากต้องการค่าอื่น) */
-const CARGO_LAMP_CFG={colorHex:"#ffdfa6",targetHullLengths:1.6,spreadRad:.14,hullLength:3.8};
+/* ค่าคงที่เฉพาะเรือบรรทุกสินค้าที่ได้รับอนุมัติ เก็บไว้จุดเดียวไม่กระจายซ้ำ */
+const CARGO_CFG={colorHex:"#f5f8ff",waterOffset:.036,targetHullLengths:1.6,spreadRad:.14,hullLength:3.8,speedMin:.6,speedSpan:.15,tauAccMin:3,tauAccSpan:2,tauDecMin:2,tauDecSpan:1};
 const CARGO_PRESETS=[
 {id:"traditional",family:"A",searchlights:3,crane:!1,balcony:!1,canopy:!1,lifebuoys:0,dish:!1,deck:[-.44,1.22],cargoW:.5,cargoX:0,roofY:.76,radar:[0,.76,-1.04],mast:[-.22,.76,-1.42],beacon:[.2,1.06,-1.36],lampsZ:-.55,lampsX:[-.21,0,.21]},
 {id:"crane",family:"A",searchlights:4,crane:!0,balcony:!1,canopy:!1,lifebuoys:0,dish:!0,deck:[-.48,1.22],cargoW:.4,cargoX:-.04,roofY:.76,radar:[0,.76,-1.06],mast:[-.22,.76,-1.44],beacon:[.2,1.06,-1.4],lampsZ:-.61,lampsX:[-.24,-.08,.08,.24]},
@@ -20,9 +20,9 @@ const CARGO_THEMES=[
 {hull:6835018,trim:9202745,deck:9270867,cabin:15262153,roof:14013636,glass:3690844,rail:12306371,canopy:3574632,tarps:[6651509,4414284,6647929]},
 {hull:6248276,trim:8812390,deck:8419697,cabin:14933460,roof:14605012,glass:3425099,rail:11907245,canopy:4427436,tarps:[9140570,4683148,4414284]}
 ];
-/* ตัวสุ่มแบบมีเมล็ดแยกเฉพาะงานตกแต่ง ไม่แตะ Math.random ของระบบเดินเรือ */
+/* ตัวสุ่มแบบมีเมล็ดแยกสตรีมเฉพาะงานตกแต่ง ความเร็ว และคลื่น ไม่แตะ Math.random ของระบบเดินเรือ */
 function cargoRng(seed){let s=(seed>>>0)||1;return()=>(s=(s+1831565813)>>>0,s=Math.imul(s^s>>>15,1|s),s^=s+Math.imul(s^s>>>7,61|s),((s^s>>>14)>>>0)/4294967296)}
-/* ตัวสร้างเรขาคณิตทึบแบบ FrontSide รองรับทั้งสามเหลี่ยมแท้ (tri) และสี่เหลี่ยม (face) ไม่มีสามเหลี่ยมพื้นที่ศูนย์ */
+/* ตัวสร้างเรขาคณิตทึบ FrontSide รองรับสามเหลี่ยมแท้ (tri) และสี่เหลี่ยม (face) ไม่มีสามเหลี่ยมเสื่อม */
 function cargoGeomBuilder(T){
 const pos=[],col=[],c=new T.Color;
 function tri(hex,p0,p1,p2){c.setHex(hex);for(const p of[p0,p1,p2])pos.push(p[0],p[1],p[2]),col.push(c.r,c.g,c.b)}
@@ -38,10 +38,7 @@ return{tri,face,box,geometry}
 const cargoCache=new WeakMap;
 function getCargoAssets(o){
 let c=cargoCache.get(o);if(c)return c;
-const T=o.THREE;
-/* ใช้วัสดุทึบ FrontSide และ depthWrite ปกติทุกชิ้น ไม่ใช้โหมดสองหน้ากลบความผิดพลาดของหน้าเรขาคณิต */
-const mat=new T.MeshLambertMaterial({vertexColors:!0,flatShading:!0}),tarpBase=new T.MeshLambertMaterial({vertexColors:!0,flatShading:!0});
-/* เรขาคณิตก้อนสินค้าผ้าใบ Low-Poly ทรงจั่วลาด หน้าปกติชี้ถูกต้องออกด้านนอกทุกด้าน */
+const T=o.THREE,mat=new T.MeshLambertMaterial({vertexColors:!0,flatShading:!0}),tarpBase=new T.MeshLambertMaterial({vertexColors:!0,flatShading:!0});
 const tb=cargoGeomBuilder(T);
 {const hw=.5,h0=0,h1=.15,h2=.22,z0=-.5,z1=.5,zi=-.44,zj=.44,x1=.36;
 tb.face(15132390,[hw,h0,z0],[-hw,h0,z0],[-hw,h1,zi],[hw,h1,zi]);
@@ -55,7 +52,6 @@ tb.face(15461355,[hw,h1,zi],[-hw,h1,zi],[-x1,h2,zi],[x1,h2,zi]);
 tb.face(15132390,[-hw,h1,zj],[hw,h1,zj],[x1,h2,zj],[-x1,h2,zj]);
 for(const rz of[-.26,0,.26])tb.box(10724259,0,h2+.006,rz,.74,.012,.018)}
 const tarpGeo=tb.geometry();
-/* สร้างลำเรือปิดทึบทุกด้าน หน้าดาดฟ้าหันขึ้น (+Y) กราบทั้งสองฝั่งหันออก และหัวเรือใช้สามเหลี่ยมแท้ไม่มีสามเหลี่ยมเสื่อม */
 function buildHull(b,th,far){
 const hw=.34,kw=.28,zs=-1.71,zm=1.14,zt=2.09,yb=-.176,yd=.17,yg=.22,ybw=.275;
 b.face(th.hull,[-kw,yb,zs],[kw,yb,zs],[kw,yb,zm],[-kw,yb,zm]);
@@ -73,7 +69,6 @@ tr(th.deck,[s*hw,yg,zm],[0,ybw,zt],[s*(hw-.035),yg,zm])
 }
 b.face(th.hull,[kw,yb,zs],[-kw,yb,zs],[-hw,yd,zs],[hw,yd,zs]);
 b.face(th.trim,[hw,yd,zs],[-hw,yd,zs],[-hw,yg,zs],[hw,yg,zs]);
-/* พื้นดาดฟ้าแห้งปิดเต็มพื้นที่บรรทุกและสามเหลี่ยมหัวเรือหันหน้าขึ้น (+Y) */
 b.face(th.deck,[-hw+.015,yd,zm],[hw-.015,yd,zm],[hw-.015,yd,zs],[-hw+.015,yd,zs]);
 b.tri(th.deck,[-hw+.015,yd,zm],[0,ybw-.042,zt-.04],[hw-.015,yd,zm]);
 if(!far){
@@ -88,17 +83,15 @@ const a=k*Math.PI/4,c=Math.cos(a)*R,s=Math.sin(a)*R,col=k%2?15946790:16772306;
 axisZ?b.box(col,x+c,y+s,z,t,t,.018):b.box(col,x,y+s,z+c,.018,t,t)
 }
 }
-/* สร้างโคมสปอร์ตไลท์บนขอบหน้าหลังคาและบันทึกพิกัดเลนส์กับแกนแสงจริงต่อดวง */
 function addLamps(b,pr,th,far){
 const lamps=[];
-const targetZ=2.09+CARGO_LAMP_CFG.hullLength*CARGO_LAMP_CFG.targetHullLengths*.465;
+const targetZ=2.09+CARGO_CFG.hullLength*CARGO_CFG.targetHullLengths*.465;
 for(const lx of pr.lampsX){
 const ly=pr.roofY+.022,lz=pr.lampsZ;
 b.box(th.glass,lx,ly,lz,.036,.028,.042);
 b.box(16774366,lx,ly,lz+.023,.028,.022,.008);
 if(!far)b.box(th.rail,lx,pr.roofY+.008,lz-.005,.014,.016,.016);
-/* พิกัดศูนย์กลางเลนส์และเวกเตอร์ทิศทางเฉียงไปด้านหน้าและลงสู่ผิวน้ำพ้นหัวเรือ */
-const dx=lx*.42,dy=-(ly+.033),dz=targetZ-(lz+.027);
+const dx=lx*.36,dy=-(ly+.033),dz=targetZ-(lz+.027);
 const len=Math.hypot(dx,dy,dz)||1;
 lamps.push({origin:[lx,ly,lz+.027],dir:[dx/len,dy/len,dz/len]})
 }
@@ -189,7 +182,7 @@ for(let p=0;p<CARGO_PRESETS.length;p++){
 nearGeos[p]=[],farGeos[p]=[];
 for(let t=0;t<CARGO_THEMES.length;t++)nearGeos[p][t]=buildPreset(p,t,!1),farGeos[p][t]=buildPreset(p,t,!0)
 }
-/* มาสก์พื้นที่น้ำจริงจากภูมิประเทศและระดับน้ำเดิม (รีเฟรชเฉพาะเมื่อภูมิประเทศหรือระดับน้ำเปลี่ยน ไม่สแกน CPU รายเฟรม) */
+/* มาสก์พื้นที่น้ำจริงจากภูมิประเทศและระดับน้ำเดิม (คำนวณครั้งเดียว รีเฟรชเมื่อภูมิประเทศหรือระดับน้ำเปลี่ยน) */
 const maskN=256,maskBuf=new Uint8Array(maskN*maskN*4),maskBounds=[-60,270,-245,180];
 const wetMaskTex=new T.DataTexture(maskBuf,maskN,maskN,T.RGBAFormat);
 wetMaskTex.minFilter=wetMaskTex.magFilter=T.LinearFilter,wetMaskTex.generateMipmaps=!1;
@@ -209,38 +202,56 @@ maskBuf[idx]=maskBuf[idx+1]=maskBuf[idx+2]=v,maskBuf[idx+3]=255
 }
 wetMaskTex.needsUpdate=!0
 }
-const maxV=6,maxL=maxV*4,clock=o.harbourTime;
-const warmCol=new T.Color(CARGO_LAMP_CFG.colorHex);
+const maxV=6,maxL=maxV*4,clock=o.harbourTime,ledCol=new T.Color(CARGO_CFG.colorHex);
 const maskU=new T.Vector4(maskBounds[0],maskBounds[2],1/(maskBounds[1]-maskBounds[0]),1/(maskBounds[3]-maskBounds[2]));
-/* 1) แสงสปอร์ตไลท์บนผิวน้ำเท่านั้น (ไม่มีกรวยอากาศทึบ) คำนวณจุดตกกระทบจากแกนเลนส์จริงรายดวงและตัดขอบด้วยมาสก์น้ำ+Z-buffer */
-const beamGeo=new T.PlaneGeometry(1,1,1,1);
-beamGeo.rotateX(-Math.PI/2);
-const beamAttr=new T.InstancedBufferAttribute(new Float32Array(maxL*2),2);
-beamGeo.setAttribute("aBeam",beamAttr);
-beamAttr.setUsage(T.DynamicDrawUsage);
-const beamMat=new T.ShaderMaterial({
-transparent:!0,depthTest:!0,depthWrite:!1,
-uniforms:{uTime:clock,uGain:{value:0},uColor:{value:warmCol},uWetMask:{value:wetMaskTex},uMaskBounds:{value:maskU}},
-vertexShader:"attribute vec2 aBeam;varying vec2 vUv;varying vec2 vBeam;varying vec2 vWxz;void main(){vUv=uv;vBeam=aBeam;vec4 wp=modelMatrix*instanceMatrix*vec4(position,1.);vWxz=wp.xz;gl_Position=projectionMatrix*viewMatrix*wp;}",
-fragmentShader:"uniform float uTime;uniform float uGain;uniform vec3 uColor;uniform sampler2D uWetMask;uniform vec4 uMaskBounds;varying vec2 vUv;varying vec2 vBeam;varying vec2 vWxz;void main(){vec2 mUv=(vWxz-uMaskBounds.xy)*uMaskBounds.zw;float inB=step(0.,mUv.x)*step(mUv.x,1.)*step(0.,mUv.y)*step(mUv.y,1.);float wet=inB*texture2D(uWetMask,clamp(mUv,0.,1.)).r;if(wet<.01)discard;float z=1.-vUv.y;float x=(vUv.x-.5)*2.;float cone=mix(.24,.96,z);float lat=1.-smoothstep(cone*.25,cone,abs(x));float fwd=smoothstep(0.,.22,z)*(1.-smoothstep(.45,1.,z));float rip=.9+.1*sin(z*18.-uTime*2.1+x*5.);float a=lat*lat*fwd*rip*wet*vBeam.x*uGain*.15;if(a<.003)discard;gl_FragColor=vec4(uColor,a);}"
+/* 1) แสงฟุ้งบนผิวน้ำ 1 ผืนรวมต่อเรือ (Bounded Union จากจุดตกกระทบจริงทั้ง 3–4 ดวง) วางที่ getWaterY()+0.036 พ้นยอดคลื่น +0.032 */
+const waterGeo=new T.PlaneGeometry(1,1,1,1);
+waterGeo.rotateX(-Math.PI/2);
+const aW0=new T.InstancedBufferAttribute(new Float32Array(maxV*4),4);
+const aW1=new T.InstancedBufferAttribute(new Float32Array(maxV*4),4);
+const aW2=new T.InstancedBufferAttribute(new Float32Array(maxV*4),4);
+const aW3=new T.InstancedBufferAttribute(new Float32Array(maxV*4),4);
+const aWM=new T.InstancedBufferAttribute(new Float32Array(maxV*4),4);
+waterGeo.setAttribute("aH0",aW0),waterGeo.setAttribute("aH1",aW1),waterGeo.setAttribute("aH2",aW2),waterGeo.setAttribute("aH3",aW3),waterGeo.setAttribute("aMeta",aWM);
+for(const at of[aW0,aW1,aW2,aW3,aWM])at.setUsage(T.DynamicDrawUsage);
+const waterBeamMat=new T.ShaderMaterial({
+transparent:!0,depthTest:!0,depthWrite:!1,polygonOffset:!0,polygonOffsetFactor:-1,polygonOffsetUnits:-1,
+uniforms:{uGain:{value:0},uColor:{value:ledCol},uWetMask:{value:wetMaskTex},uMaskBounds:{value:maskU}},
+vertexShader:"attribute vec4 aH0,aH1,aH2,aH3,aMeta;varying vec2 vWxz;varying vec4 vH0,vH1,vH2,vH3,vMeta;void main(){vH0=aH0;vH1=aH1;vH2=aH2;vH3=aH3;vMeta=aMeta;vec4 wp=modelMatrix*instanceMatrix*vec4(position,1.);vWxz=wp.xz;gl_Position=projectionMatrix*viewMatrix*wp;}",
+fragmentShader:"uniform float uGain;uniform vec3 uColor;uniform sampler2D uWetMask;uniform vec4 uMaskBounds;varying vec2 vWxz;varying vec4 vH0,vH1,vH2,vH3,vMeta;float spot(vec2 p,vec4 h,vec2 fwd,vec2 right){if(h.w<=.001)return 0.;vec2 d=p-h.xy;float z=dot(d,fwd),x=dot(d,right);float rx=max(.85,h.z),rz=rx*2.55;float r=length(vec2(x/rx,z/rz));float core=1.-smoothstep(.0,.52,r);float rim=1.-smoothstep(.28,1.,r);return (core*.42+rim*.58)*rim*h.w;}void main(){vec2 mUv=(vWxz-uMaskBounds.xy)*uMaskBounds.zw;float inB=step(0.,mUv.x)*step(mUv.x,1.)*step(0.,mUv.y)*step(mUv.y,1.);float wet=inB*texture2D(uWetMask,clamp(mUv,0.,1.)).r;if(wet<.01)discard;vec2 fwd=vec2(vMeta.x,vMeta.y),right=vec2(fwd.y,-fwd.x);float a0=spot(vWxz,vH0,fwd,right),a1=spot(vWxz,vH1,fwd,right),a2=spot(vWxz,vH2,fwd,right),a3=spot(vWxz,vH3,fwd,right);float u=1.-(1.-a0)*(1.-a1)*(1.-a2)*(1.-a3);float alpha=u*wet*vMeta.z*uGain*.46;if(alpha<.003)discard;vec3 col=mix(uColor,vec3(1.),clamp(u*.45,0.,.45));gl_FragColor=vec4(col,alpha);}"
 });
-const beamMesh=new T.InstancedMesh(beamGeo,beamMat,maxL);
-beamMesh.name="แสงสปอร์ตไลท์ผิวน้ำเรือสินค้า",beamMesh.count=0,beamMesh.visible=!1,beamMesh.frustumCulled=!1,beamMesh.renderOrder=5,beamMesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
+const beamMesh=new T.InstancedMesh(waterGeo,waterBeamMat,maxV);
+beamMesh.name="แสงสปอร์ตไลท์ผิวน้ำเรือสินค้า",beamMesh.count=0,beamMesh.visible=!1,beamMesh.frustumCulled=!1,beamMesh.renderOrder=6,beamMesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
 o.boats.add(beamMesh);
-/* 2) แสงเลนส์โคมสปอร์ตไลท์ 3–4 ดวงบนขอบหน้าหลังคา สว่างตาม effectGain ส่วนกลาง */
+/* 2) ลำแสงโปร่งบางต่อเนื่องจากหน้าเลนส์จริงลงสู่จุดตกกระทบผิวน้ำ (ขอบเป็น 0 ทุกด้าน ตัดส่วนใต้ผิวน้ำ) */
+const airGeo=new T.PlaneGeometry(1,1,1,1);
+const aAirP=new T.InstancedBufferAttribute(new Float32Array(maxL*4),4);
+const aAirH=new T.InstancedBufferAttribute(new Float32Array(maxL*4),4);
+airGeo.setAttribute("aP",aAirP),airGeo.setAttribute("aH",aAirH);
+aAirP.setUsage(T.DynamicDrawUsage),aAirH.setUsage(T.DynamicDrawUsage);
+const airMat=new T.ShaderMaterial({
+transparent:!0,depthTest:!0,depthWrite:!1,
+uniforms:{uGain:{value:0},uColor:{value:ledCol},uWaterY:{value:0}},
+vertexShader:"attribute vec4 aP,aH;varying vec2 vUv;varying float vA;varying float vWY;void main(){vUv=uv;vA=aP.w;float t=uv.y;vec3 axis=aH.xyz-aP.xyz;vec3 mid=mix(aP.xyz,aH.xyz,t);vec3 toCam=normalize(cameraPosition-mid);vec3 side=normalize(cross(axis,toCam));float hw=mix(.09,aH.w,t);vec3 wp=mid+side*((uv.x-.5)*2.*hw);vWY=wp.y;gl_Position=projectionMatrix*viewMatrix*vec4(wp,1.);}",
+fragmentShader:"uniform float uGain;uniform vec3 uColor;uniform float uWaterY;varying vec2 vUv;varying float vA;varying float vWY;void main(){if(vWY<uWaterY)discard;float t=vUv.y;float r=abs(vUv.x-.5)*2.;float rad=pow(max(0.,1.-smoothstep(.0,1.,r)),2.1);float lon=smoothstep(0.,.08,t)*(1.-smoothstep(.45,1.,t));float a=rad*lon*vA*uGain*.095;if(a<.003)discard;gl_FragColor=vec4(uColor,a);}"
+});
+const airMesh=new T.InstancedMesh(airGeo,airMat,maxL);
+airMesh.name="ลำแสงสปอร์ตไลท์เรือสินค้า",airMesh.count=0,airMesh.visible=!1,airMesh.frustumCulled=!1,airMesh.renderOrder=7,airMesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
+o.boats.add(airMesh);
+/* 3) ดวงเลนส์โคมสปอร์ตไลท์ LED 5750K บนขอบหน้าหลังคา */
 const lampGeo=new T.PlaneGeometry(1,1),lampAttr=new T.InstancedBufferAttribute(new Float32Array(maxL),1);
 lampGeo.setAttribute("aLamp",lampAttr);
 lampAttr.setUsage(T.DynamicDrawUsage);
 const lampMat=new T.ShaderMaterial({
 transparent:!0,depthTest:!0,depthWrite:!1,
-uniforms:{uGain:{value:0},uColor:{value:warmCol}},
+uniforms:{uGain:{value:0},uColor:{value:ledCol}},
 vertexShader:"attribute float aLamp;varying vec2 vUv;varying float vL;void main(){vUv=uv;vL=aLamp;vec4 p=modelViewMatrix*instanceMatrix*vec4(0.,0.,0.,1.);p.xy+=position.xy*length(instanceMatrix[0].xyz);gl_Position=projectionMatrix*p;}",
-fragmentShader:"uniform float uGain;uniform vec3 uColor;varying vec2 vUv;varying float vL;void main(){float d=length(vUv-.5)*2.;if(d>1.)discard;float core=1.-smoothstep(0.,.36,d);float halo=pow(1.-d,2.6)*.42;float a=(core+halo)*vL*uGain;if(a<.004)discard;gl_FragColor=vec4(mix(uColor,vec3(1.),core*.55),min(1.,a));}"
+fragmentShader:"uniform float uGain;uniform vec3 uColor;varying vec2 vUv;varying float vL;void main(){float d=length(vUv-.5)*2.;if(d>1.)discard;float core=1.-smoothstep(0.,.38,d);float halo=pow(1.-d,2.5)*.46;float a=(core+halo)*vL*uGain;if(a<.004)discard;gl_FragColor=vec4(mix(uColor,vec3(1.),core*.7),min(1.,a));}"
 });
 const lampMesh=new T.InstancedMesh(lampGeo,lampMat,maxL);
 lampMesh.name="โคมสปอร์ตไลท์หลังคาเรือสินค้า",lampMesh.count=0,lampMesh.visible=!1,lampMesh.frustumCulled=!1,lampMesh.renderOrder=8,lampMesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
 o.boats.add(lampMesh);
-/* 3) ไฟยอดเสาสีแดง 1 ดวงต่อลำ วงจร 4 วินาที (1.5/0.5/1.5/0.5) ผ่าน GPU Shader */
+/* 4) ไฟยอดเสาสีแดง 1 ดวงต่อลำ วงจร 4 วินาที (1.5/0.5/1.5/0.5) ผ่าน GPU Shader */
 const beaconGeo=new T.PlaneGeometry(1,1),beaconAttr=new T.InstancedBufferAttribute(new Float32Array(maxV*2),2);
 beaconGeo.setAttribute("aBeacon",beaconAttr);
 beaconAttr.setUsage(T.DynamicDrawUsage);
@@ -253,16 +264,16 @@ fragmentShader:"uniform float uTime;uniform float uGain;varying vec2 vUv;varying
 const beaconMesh=new T.InstancedMesh(beaconGeo,beaconMat,maxV);
 beaconMesh.name="ไฟยอดเสาสีแดงเรือสินค้า",beaconMesh.count=0,beaconMesh.visible=!1,beaconMesh.frustumCulled=!1,beaconMesh.renderOrder=8,beaconMesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
 o.boats.add(beaconMesh);
-const tmpObj=new T.Object3D,tmpOrig=new T.Vector3,tmpDir=new T.Vector3,tmpVec=new T.Vector3;
+const tmpObj=new T.Object3D,tmpOrig=new T.Vector3,tmpDir=new T.Vector3,tmpVec=new T.Vector3,identMat=new T.Matrix4;
+const hitBuf=[new Float32Array(4),new Float32Array(4),new Float32Array(4),new Float32Array(4)];
 let frameStamp=-1;
 function resetCargoFx(now){
 frameStamp=now;
-beamMesh.count=lampMesh.count=beaconMesh.count=0;
-beamMesh.visible=lampMesh.visible=beaconMesh.visible=!1
+beamMesh.count=airMesh.count=lampMesh.count=beaconMesh.count=0;
+beamMesh.visible=airMesh.visible=lampMesh.visible=beaconMesh.visible=!1
 }
 function syncCargo(entry,distSq,alpha,ctx){
 const g=entry.g,ud=g.userData;
-/* ใช้ level() ส่วนกลางเพื่อจัด Tier (0/1/2/3) พร้อม Hysteresis และพักงานเมื่ออยู่นอกจอ */
 const tier=centralTier(ud.tier??0,distSq,!1!==entry.inView&&g.visible);
 ud.tier=tier;
 const far=tier>=2;
@@ -271,13 +282,16 @@ if(3===tier)return;
 const now=ctx.harbourTime.value;
 if(frameStamp!==now)resetCargoFx(now);
 const gain=ctx.lighting.effectGain();
-beamMat.uniforms.uGain.value=lampMat.uniforms.uGain.value=beaconMat.uniforms.uGain.value=gain;
+waterBeamMat.uniforms.uGain.value=airMat.uniforms.uGain.value=lampMat.uniforms.uGain.value=beaconMat.uniforms.uGain.value=gain;
 if(gain<=.002||alpha<=.004)return;
 ensureWetMask(ctx);
 g.updateMatrixWorld(!0);
-const pr=CARGO_PRESETS[ud.presetIdx],wy=ctx.getWaterY(),spreadTan=Math.tan(CARGO_LAMP_CFG.spreadRad);
-/* คำนวณจุดตกกระทบผิวน้ำจากแกนเลนส์จริงรายดวง (origin + dir * dist, dist = (waterY - origin.y) / dir.y) */
-for(const lm of pr.lampMeta){
+const pr=CARGO_PRESETS[ud.presetIdx],wy=ctx.getWaterY(),spreadTan=Math.tan(CARGO_CFG.spreadRad);
+airMat.uniforms.uWaterY.value=wy;
+for(let k=0;k<4;k++)hitBuf[k][3]=0;
+let validHits=0,avgX=0,avgZ=0,maxR=1.2;
+for(let liIdx=0;liIdx<pr.lampMeta.length;liIdx++){
+const lm=pr.lampMeta[liIdx];
 tmpOrig.set(lm.origin[0],lm.origin[1],lm.origin[2]).applyMatrix4(g.matrixWorld);
 tmpDir.set(lm.dir[0],lm.dir[1],lm.dir[2]).transformDirection(g.matrixWorld);
 if(lampMesh.count<maxL){
@@ -286,19 +300,34 @@ tmpObj.position.copy(tmpOrig),tmpObj.rotation.set(0,0,0),tmpObj.scale.setScalar(
 lampMesh.setMatrixAt(li,tmpObj.matrix),lampAttr.setX(li,alpha);
 lampMesh.visible=!0,lampMesh.instanceMatrix.needsUpdate=lampAttr.needsUpdate=!0,lampMesh.boundingSphere=null
 }
-if(tmpDir.y<-1e-4&&beamMesh.count<maxL){
+if(tmpDir.y<-1e-4){
 const dist=(wy-tmpOrig.y)/tmpDir.y;
 if(dist>1&&dist<40){
-const hitX=tmpOrig.x+tmpDir.x*dist,hitZ=tmpOrig.z+tmpDir.z*dist;
-const yawRay=Math.atan2(tmpDir.x,tmpDir.z),footW=Math.max(1.1,2*dist*spreadTan),footL=Math.max(2.6,footW*2.8);
-const bi=beamMesh.count++;
-tmpObj.position.set(hitX,wy+.015,hitZ),tmpObj.rotation.set(0,yawRay,0),tmpObj.scale.set(footW,1,footL),tmpObj.updateMatrix();
-beamMesh.setMatrixAt(bi,tmpObj.matrix),beamAttr.setXY(bi,alpha,pr.searchlights);
-beamMesh.visible=!0,beamMesh.instanceMatrix.needsUpdate=beamAttr.needsUpdate=!0,beamMesh.boundingSphere=null
+const hx=tmpOrig.x+tmpDir.x*dist,hz=tmpOrig.z+tmpDir.z*dist,sr=Math.max(.9,dist*spreadTan);
+hitBuf[liIdx][0]=hx,hitBuf[liIdx][1]=hz,hitBuf[liIdx][2]=sr,hitBuf[liIdx][3]=.68;
+avgX+=hx,avgZ+=hz,validHits++,maxR=Math.max(maxR,sr);
+if(airMesh.count<maxL){
+const ai=airMesh.count++;
+airMesh.setMatrixAt(ai,identMat);
+aAirP.setXYZW(ai,tmpOrig.x,tmpOrig.y,tmpOrig.z,alpha);
+aAirH.setXYZW(ai,hx,wy+CARGO_CFG.waterOffset,hz,sr*.9);
+airMesh.visible=!0,airMesh.instanceMatrix.needsUpdate=aAirP.needsUpdate=aAirH.needsUpdate=!0,airMesh.boundingSphere=null
 }
 }
 }
-/* ไฟยอดเสาสีแดง 1 ดวงต่อลำ ทำงานทั้งระยะใกล้และไกลตามระบบแสงกลาง */
+}
+/* วางแผ่นแสงผิวน้ำรวม 1 ผืนต่อเรือที่ getWaterY()+0.036 ครอบจุดตกกระทบจริงทั้ง 3–4 ดวง */
+if(validHits>0&&beamMesh.count<maxV){
+const bi=beamMesh.count++,cx=avgX/validHits,cz=avgZ/validHits,yaw=g.rotation.y,sY=Math.sin(yaw),cY=Math.cos(yaw);
+tmpObj.position.set(cx,wy+CARGO_CFG.waterOffset,cz),tmpObj.rotation.set(0,yaw,0),tmpObj.scale.set(maxR*4.4,1,maxR*6.8),tmpObj.updateMatrix();
+beamMesh.setMatrixAt(bi,tmpObj.matrix);
+aW0.setXYZW(bi,hitBuf[0][0],hitBuf[0][1],hitBuf[0][2],hitBuf[0][3]);
+aW1.setXYZW(bi,hitBuf[1][0],hitBuf[1][1],hitBuf[1][2],hitBuf[1][3]);
+aW2.setXYZW(bi,hitBuf[2][0],hitBuf[2][1],hitBuf[2][2],hitBuf[2][3]);
+aW3.setXYZW(bi,hitBuf[3][0],hitBuf[3][1],hitBuf[3][2],hitBuf[3][3]);
+aWM.setXYZW(bi,sY,cY,alpha,validHits);
+beamMesh.visible=!0,beamMesh.instanceMatrix.needsUpdate=aW0.needsUpdate=aW1.needsUpdate=aW2.needsUpdate=aW3.needsUpdate=aWM.needsUpdate=!0,beamMesh.boundingSphere=null
+}
 if(beaconMesh.count<maxV){
 const ri=beaconMesh.count++,ba=ud.beaconAnchor;
 tmpVec.set(ba[0],ba[1],ba[2]).applyMatrix4(g.matrixWorld);
@@ -318,8 +347,10 @@ const L=3.8,W=.68,t=[],e=[],a=(o,a,r,n,s)=>{const i=r-o,l=n-a,c=Math.hypot(i,l),
 for(const s of[-1,1])a(0,.55*L,s*W*.85,.2*L,.035),a(s*W*.85,.2*L,s*W*.75,.38*-L,.026),a(s*W*.28,.48*-L,s*W*1.65,1.15*-L,.045),a(s*W*.18,.68*-L,s*W*.95,1.42*-L,.025);
 const g=new T.BufferGeometry;g.setAttribute("position",new T.Float32BufferAttribute(t,3)),g.setAttribute("color",new T.Float32BufferAttribute(e,3)),wakeCache[1]=g
 }
-/* สุ่มตัวตนเรือครั้งเดียวตอนสร้างเรือ (Uniform 5 แบบ 20% เท่ากัน) คงเดิมตลอดอายุเรือ */
+/* แยกสตรีมสุ่ม 3 ชุดอิสระครั้งเดียวตอนสร้างเรือ: 1) ตัวตนเรือ 2) ความเร็ว/ความเฉื่อย 3) คลื่นประจำลำ */
 const idRng=cargoRng((index+1)*7919+31337);
+const spdRng=cargoRng((index+1)*65537+4242);
+const wakeRng=cargoRng((index+1)*193939+9187);
 const pi=Math.floor(idRng()*CARGO_PRESETS.length),ti=Math.floor(idRng()*CARGO_THEMES.length),pr0=CARGO_PRESETS[pi];
 const bodyMesh=new T.Mesh(assets.nearGeos[pi][ti],assets.mat.clone());
 r.add(bodyMesh);
@@ -328,9 +359,13 @@ for(let i=0;i<3;i++){
 const m=new T.Mesh(assets.tarpGeo,assets.tarpBase.clone());
 m.visible=!1,r.add(m),loads.push(m)
 }
+const refSpeed=o.speed,targetSpeed=refSpeed*(CARGO_CFG.speedMin+CARGO_CFG.speedSpan*spdRng());
+const tauAcc=CARGO_CFG.tauAccMin+CARGO_CFG.tauAccSpan*spdRng(),tauDec=CARGO_CFG.tauDecMin+CARGO_CFG.tauDecSpan*spdRng();
+const wakeVar={len:.85+.3*wakeRng(),wid:.9+.2*wakeRng(),freq:.85+.3*wakeRng(),op:.8+.2*wakeRng(),phase:wakeRng()};
 r.userData={
 cargoIndex:index,tripCount:0,presetIdx:pi,themeIdx:ti,presetId:pr0.id,
-tier:0,cargoFar:!1,bodyMesh,loads,beaconPhase:idRng()*4,
+tier:0,cargoFar:!1,cargoFrac:0,targetSpeed,tauAcc,tauDec,wakeVar,
+bodyMesh,loads,beaconPhase:idRng()*4,
 radarAnchor:pr0.radar,mastAnchor:pr0.mast,beaconAnchor:pr0.beacon,
 syncCargo:assets.syncCargo,resetCargoFx:assets.resetCargoFx,_geos:assets,
 wake:{geometry:wakeCache[1],material:{opacity:0}}
@@ -343,8 +378,8 @@ const ud=g.userData;if(!ud||!ud.bodyMesh)return;
 ud.tripCount=(ud.tripCount||0)+1;
 const pr=CARGO_PRESETS[ud.presetIdx],th=CARGO_THEMES[ud.themeIdx];
 const rng=cargoRng((ud.cargoIndex+1)*131071+ud.tripCount*104729+(dir>0?17:53));
-/* สุ่มสัดส่วนสินค้าแบบ Uniform ตรงช่วงจริง: ขาออกไทย 50–100%, ขากลับลาว/จีน 0–20% */
 const frac=1===dir?.5+.5*rng():.2*rng();
+ud.cargoFrac=frac;
 const[zMin,zMax]=pr.deck,deckLen=zMax-zMin,loads=ud.loads;
 if(frac<=0){for(const m of loads)m.visible=!1;return}
 const occupied=deckLen*frac,minSeg=.24,gap=.075,feasible=[];
