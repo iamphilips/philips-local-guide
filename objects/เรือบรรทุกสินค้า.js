@@ -45,8 +45,8 @@ const sVal=-rl+2*rl*(k/_COR_N);
 _laneFrame(path,sVal,dir,_p0,_p2);
 const rx=-_p2.z,rz=_p2.x;
 let best=-1;
-for(let off=0;off<=3.01;off+=.35){
-if(_hullSafe(_p0.x+rx*off,_p0.z+rz*off,_p2.x,_p2.z,wy))best=off;else break
+for(const cand of[0,.8,1.4,2.1,CARGO_CFG.maxStarboardOff]){
+if(_hullSafe(_p0.x+rx*cand,_p0.z+rz*cand,_p2.x,_p2.z,wy))best=cand;else break
 }
 arr[k]=best
 }}
@@ -65,8 +65,8 @@ return!0
 const _transitionSafe=(path,sStart,dir,fromOff,toOff,shiftSpan,holdSpan)=>{
 if(!_ensureCorridor())return!1;
 const wy=t.getWaterY(),rl=t.runLength,maxOff=Math.max(fromOff,toOff);
-if(!_broadSafe(dir,sStart,sStart+dir*(shiftSpan+holdSpan),Math.max(0,maxOff-.35)))return!1;
-const tot=shiftSpan+holdSpan,steps=Math.max(12,Math.ceil(tot/2.2));
+if(!_broadSafe(dir,sStart,sStart+dir*(shiftSpan+holdSpan),maxOff))return!1;
+const tot=shiftSpan+holdSpan,steps=Math.max(12,Math.ceil(tot/2));
 for(let i=0;i<=steps;i++){
 const d=tot*(i/steps),ss=sStart+dir*d;
 if(Math.abs(ss)>=rl-2)continue;
@@ -121,31 +121,29 @@ if(cleared&&_transitionSafe(o.path,o.s,o.dir,av.curOff,0,CARGO_CFG.shiftDist,4))
 }else if("APPROACH"===av.state){cap=Math.min(cap,baseTgt*.55)}
 let cur=cur0;const loadM=1+.5*Math.max(0,Math.min(1,ud.cargoFrac??0)),tau=(cap>=cur?ud.tauAcc??4:ud.tauDec??2.5)*loadM;
 cur=cap<cur&&cap<baseTgt?cap:cur+(cap-cur)*(1-Math.exp(-e/Math.max(.1,tau))),cur=Math.min(cur,cap);
-const sNext=o.s+cur*o.dir*e;
-let offNext=av.curOff,latSlope=0,nextState=av.state,nextDist=av.dist;
+let sNext=o.s+cur*o.dir*e,offNext=av.curOff,latSlope=0,nextState=av.state,nextDist=av.dist;
 if("SHIFT"===av.state||"RECOVER"===av.state){
 nextDist=av.dist+cur*e;
 const uQ=Math.min(1,nextDist/CARGO_CFG.shiftDist),sQ=uQ*uQ*uQ*(uQ*(6*uQ-15)+10),dsQ=30*uQ*uQ*(1-uQ)*(1-uQ)/CARGO_CFG.shiftDist;
 offNext=av.startOff+(av.tgtOff-av.startOff)*sQ,latSlope=(av.tgtOff-av.startOff)*dsQ;
 if(uQ>=1){offNext=av.tgtOff,nextState="SHIFT"===av.state?"PASSING":"CRUISE"}
 }
-/* ตรวจความปลอดภัยตำแหน่งถัดไปทุก Simulation Step ด้วยแนวสัมผัสจริง ณ sNext ก่อนอัปเดตตำแหน่ง */
-let safeStep=!0;
-if(Math.abs(sNext)<t.runLength-4&&Math.abs(offNext)>1e-4){
+/* ตรวจความปลอดภัยตำแหน่งถัดไปทุก Simulation Step (SHIFT/PASSING/RECOVER/CRUISE) ด้วยแนวสัมผัสจริง ณ sNext ก่อนอัปเดตตำแหน่ง */
+if(Math.abs(sNext)<t.runLength-4){
 _laneFrame(o.path,sNext,o.dir,_p0,_p2);
 const rxN=-_p2.z,rzN=_p2.x,cxN=_p0.x+rxN*offNext,czN=_p0.z+rzN*offNext;
 const ydN=Math.atan2(-latSlope,1),cN=Math.cos(ydN),sN=Math.sin(ydN);
 const fxN=_p2.x*cN-_p2.z*sN,fzN=_p2.x*sN+_p2.z*cN;
-safeStep=_corReady&&_hullSafe(cxN,czN,fxN,fzN,wy);
-if(!safeStep){
-if(Math.abs(av.curOff)>1e-4){
-av.state="RECOVER",av.startOff=av.curOff,av.tgtOff=0,av.dist=0,av.lock=null;
-offNext=Math.max(0,av.curOff-.35*cur*e),latSlope=0,nextState=offNext<=1e-4?"CRUISE":"RECOVER",nextDist=0;
-safeStep=_corReady&&_hullSafe(_p0.x+rxN*offNext,_p0.z+rzN*offNext,_p2.x,_p2.z,wy)
+const stepSafe=_corReady&&_hullSafe(cxN,czN,fxN,fzN,wy);
+if(!stepSafe){
+if(Math.abs(av.curOff)>1e-4&&_transitionSafe(o.path,o.s,o.dir,av.curOff,0,CARGO_CFG.shiftDist,4)){
+nextState="RECOVER",av.startOff=av.curOff,av.tgtOff=0,nextDist=0,av.lock=null,sNext=o.s,offNext=av.curOff,latSlope=0
+}else if(Math.abs(av.curOff)>1e-4||Math.abs(offNext)>1e-4){
+const tauB=(ud.tauDec??2.5)*loadM;
+cur=cur*(Math.exp(-e/Math.max(.1,tauB))),sNext=o.s,offNext=av.curOff,latSlope=0,nextDist=av.dist
 }
-if(!safeStep){cur*=.35,offNext=av.curOff,latSlope=0}
 }}
-o.curSpeed=cur,o.s+=cur*o.dir*e,o.age+=e,av.curOff=offNext,av.state=nextState,av.dist=nextDist;
+o.curSpeed=cur,o.s=sNext,o.age+=e,av.curOff=offNext,av.state=nextState,av.dist=nextDist;
 const rem=t.runLength-o.s*o.dir;
 t.placeBoat(o.g,o.path,t.THREE.MathUtils.clamp((o.s+t.runLength)/(2*t.runLength),0,1),o.dir);
 if(Math.abs(av.curOff)>1e-4||Math.abs(latSlope)>1e-4){
