@@ -271,7 +271,7 @@ function clearEntry(side){
  const gate=gateways[side];
  for(const v of ordered){
   const d=(v.s-gate.lastObstacleS)*gate.dir;
-  if(d<1.33&&(v.turning||!v.leg&&v.dir!==gate.dir)||d<.22&&(v.stuckT>.25||v.dir===gate.dir))return false;
+  if(d<1.33&&(v.turning||!v.leg&&v.dir!==gate.dir)||d<.85&&(v.stuckT>.25||v.dir===gate.dir))return false;
  }
  return true
 }
@@ -284,7 +284,7 @@ function intention(max){
  const dir=gateways[origin].dir,other=dir>0?gateways.tail:gateways.head;
  const endTurn=other.lastObstacleS+dir*.38;
  const groupType=size===1?"solo":type;
- const group={id:nextGroupId++,origin,dir,groupType,size,bend:endTurn,turn:"end",endTurn,pace:WALK_SPEED_BASE*(.85+.37*rngBehav()),members:[],spread:.19+.059*rngBehav()};
+ const group={id:nextGroupId++,origin,dir,groupType,size,bend:endTurn,turn:"end",endTurn,pace:WALK_SPEED_BASE*(.85+.37*rngBehav()),members:[],spread:.28+.10*rngBehav()};
  // เลือกทางกลับและช่องสำรองล่วงหน้าตามพื้นที่ว่างจริง ไม่สุ่มใหม่ระหว่างเดิน
  if(!crossings.length||groupType==="family"||rngBehav()<.1)return group;
  const first=dir>0?Math.min(pick(crossings),pick(crossings)):Math.max(pick(crossings),pick(crossings)),choices=[first];
@@ -501,15 +501,15 @@ function traffic(dt,opening,inView,tier){
  }else free.push(v);
  const cb=crowdBudget.update(marketId,dt,load, totalPool,protectedCount,minProtected);
  const left=opening?Math.max(0,cb.target-minProtected-ordered.length):0;
- if(initial&&opening){initial=false;warmStart(left)}
+ if(initial&&opening){initial=false;warmStart(Math.max(8,Math.round(left*.6)));nextEntry=simTime+2.5+rngBehav()*2.5}
  else if(left>0&&simTime>=nextEntry){
   pending??=intention(Math.min(4,cb.target-minProtected));
   if(pending.size>cb.target-minProtected)pending=null;
   if(pending&&!clearEntry(pending.origin)){
-   nextEntry=simTime+.52;pending=null
+   nextEntry=simTime+1.2;pending=null
   }
   if(pending&&pending.size<=left&&cb.budget>=pending.size&&admit(pending,false)){
-   nextEntry=simTime+1.1+rngBehav()*2.1;
+   nextEntry=simTime+2.8+rngBehav()*3.6;
    crowdBudget.consume(marketId,pending.size);pending=null;
   }
  }
@@ -742,7 +742,7 @@ const centralGain=market.resolveCentralGain(lightParam);
 market.applyVisualState(openAlpha,centralGain,lodTier,simTime);
 
 if(progress===0&&!isOpen){
-initial=false;nextEntry=0;
+initial=true;nextEntry=0;
 for(const v of visitorOwners)if(v.ag.active){activate(v.ag,false);v.gateState="INACTIVE";v.route=null;v.itinerary=v.groupMembers=null}
 if(staffed){
  for(const v of vendorOwners)activate(v.ag,false);
