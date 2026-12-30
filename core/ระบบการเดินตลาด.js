@@ -772,8 +772,8 @@ if(bpData){
 traffic(dt,isOpen,inView,lodTier);
 for(const vo of vendorOwners){
  vo.alpha=1;
- if(inView&&lodTier<2)vo.shiftT+=dt;
- updateMind(vo,dt,inView&&lodTier<2?(vo.ag.partner?lodTier:2):3);
+ if(inView&&lodTier===0)vo.shiftT+=dt;
+ updateMind(vo,dt,inView&&lodTier===0?(vo.ag.partner?0:2):3);
 }
 /* เรนเดอร์เฉพาะเมื่ออยู่ในมุมกล้อง (นอกมุมกล้อง render=0 แต่ตรรกะยังเดินต่อที่ 0.5 Hz) */
 if(!inView){
@@ -796,7 +796,7 @@ tmpPos.set(ow.rx,ow.ry,ow.rz);
 const tier=pool.classify(ag,tmpPos,.45);
 if(tier===3)continue;
 // ท่าค้าขายตามนิสัยและคู่สนทนา ใช้กระดูกจำลองใน shader เดิม ไม่ย้ายจุดยืน
-const selling=ow.kind==="vendor"&&tier<2;
+const selling=ow.kind==="vendor"&&tier===0;
 let reach=0,offer=0,shift=0;
 if(selling){
  const t=ow.shiftT*(.82+.11*ag.trait),beat=Math.max(0,Math.sin(t*1.47));
@@ -813,7 +813,7 @@ const sit=ow.kind==="vendor"?(ow.seated?1:0):(ow.sit||0);
 const climbing=ow.kind==="child"&&ow.state==="climb";
 const handR=climbing?.52+.4*Math.sin(ow.gait):Math.max(ag.arm||0,reach);
 const handL=climbing?.52-.4*Math.sin(ow.gait):selling?.075+offer:0;
-const farVendor=ow.kind==="vendor"&&tier===2; pool.put(tier,tmpMat,0xffffff,farVendor?0:stride,sit,farVendor?a*.32:a,farVendor?0:handR,farVendor?0:handL,farVendor?0:ag.item||0);
+const farVendor=ow.kind==="vendor"&&tier>=1; pool.put(tier,tmpMat,0xffffff,farVendor?0:stride,sit,farVendor?a*(tier===1?.45:.22):a,farVendor?0:handR,farVendor?0:handL,farVendor?0:ag.item||0);
 }
 pool.end();
 }
