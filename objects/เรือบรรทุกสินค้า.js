@@ -1,48 +1,159 @@
 /* การเดินเรือบรรทุกและหลีกเลี่ยงการชน — ใช้สถานะและตัวแปรร่วมจากแผนที่เดิม */
 export function*open(t){
 /* การเดินเรือบรรทุกและหลีกเลี่ยงการชน */
-function e(){if(t.cargoLanes=[],t.cargoBoot=!0,!t.cargoPath)return;const e=t.cargoPath.getLength(),o=t.cargoStart*e+20;for(const n of[1,-1]){const r=[];for(let a=-t.runLength;a<=t.runLength;a+=2){const g=(o+a)/e,i=t.cargoPath.getPointAt(g),c=t.cargoPath.getPointAt(g+.008).sub(t.cargoPath.getPointAt(g-.008)).normalize();r.push(i.addScaledVector(new t.THREE.Vector3(-c.z,0,c.x),1.32*n))}const a=new t.THREE.CatmullRomCurve3(r);a.arcLengthDivisions=700,t.cargoLanes.push(a)}}Object.defineProperties(t,{at:{get:()=>a},sailing:{get:()=>n},buildLanes:{get:()=>e,set:t=>{e=t}},updateCargo:{get:()=>r,set:t=>{r=t}}}),yield;const o=(e,o,n)=>{e.dir=n,e.s=o,e.age=0,e.path=t.cargoLanes[n>0?0:1],e.g.visible=!0,t.varyCargo(e.g,n),e.g.userData.targetSpeed??=t.speed*(e.g.userData.speedMul??.675),e.curSpeed=e.g.userData.targetSpeed,e.av?((e.av.state="CRUISE"),(e.av.curOff=0),(e.av.startOff=0),(e.av.tgtOff=0),(e.av.dist=0),(e.av.lock=null)):e.av={state:"CRUISE",curOff:0,startOff:0,tgtOff:0,dist:0,lock:null}},_p0=new t.THREE.Vector3,_p1=new t.THREE.Vector3,_p2=new t.THREE.Vector3,_lanePt=(path,sVal,dir,off,out)=>{const u=t.THREE.MathUtils.clamp((sVal+t.runLength)/(2*t.runLength),0,1),u0=Math.max(0,u-.004),u1=Math.min(1,u+.004),p=path.getPointAt(u,out);if(Math.abs(off)>1e-4){path.getPointAt(u0,_p1),path.getPointAt(u1,_p2);const dx=(_p2.x-_p1.x)*dir,dz=(_p2.z-_p1.z)*dir,dl=Math.hypot(dx,dz)||1;p.x+=(-dz/dl)*off,p.z+=(dx/dl)*off}return p},_waterSafe=(path,sStart,dir,off,span)=>{const wy=t.getWaterY(),samp=t.sampleRepairedTerrain;if(!samp)return!0;for(let k=0;k<=4;k++){const ss=sStart+dir*span*(k/4);if(Math.abs(ss)>=t.runLength)continue;_lanePt(path,ss,dir,off,_p0);if(samp(_p0.x,_p0.z)>wy-.28)return!1;_lanePt(path,ss,dir,off+.9,_p0);if(samp(_p0.x,_p0.z)>wy-.22)return!1}return!0},n=(e,o)=>{const cur=e.curSpeed??t.speed,off=e.av?e.av.curOff:0;return _lanePt(e.path,e.s+cur*o*e.dir,e.dir,off,new t.THREE.Vector3)};function r(e,n,r){if(!t.cargoLanes.length)return;const a=2===t.loadLevel?3:r?5:6;if(n&&t.cargoBoot&&!t.draining.length){t.cargoBoot=!1;for(let e=0;e<a;e++)o(t.cargoFleet[e],[16,-22,-100,94,132,-138][e],e%2?-1:1)}for(const o of t.cargoFleet){if(!o.g.visible)continue;const ud=o.g.userData,baseTgt=ud.targetSpeed??(ud.targetSpeed=t.speed*(ud.speedMul??.675));let cap=baseTgt;for(const u of t.cargoFleet){if(u===o||!u.g.visible||u.dir!==o.dir)continue;const gap=(u.s-o.s)*o.dir;if(gap>0&&gap<94)cap=Math.min(cap,Math.max(0,(u.curSpeed??t.speed)*Math.min(1,(gap-18)/76)))}
-/* คาดการณ์การชนสวนทางด้วย CPA 40 วินาที เบี่ยงกราบขวาสูงสุด 2.8 หน่วย ด้วย Quintic Smoothstep 40 หน่วย */
-const av=o.av||(o.av={state:"CRUISE",curOff:0,startOff:0,tgtOff:0,dist:0,lock:null}),cur0=o.curSpeed??baseTgt;
+function e(){if(t.cargoLanes=[],t.cargoBoot=!0,_corReady=!1,!t.cargoPath)return;const e=t.cargoPath.getLength(),o=t.cargoStart*e+20;for(const n of[1,-1]){const r=[];for(let a=-t.runLength;a<=t.runLength;a+=2){const g=(o+a)/e,i=t.cargoPath.getPointAt(g),c=t.cargoPath.getPointAt(g+.008).sub(t.cargoPath.getPointAt(g-.008)).normalize();r.push(i.addScaledVector(new t.THREE.Vector3(-c.z,0,c.x),1.32*n))}const a=new t.THREE.CatmullRomCurve3(r);a.arcLengthDivisions=700,t.cargoLanes.push(a)}}Object.defineProperties(t,{at:{get:()=>a},sailing:{get:()=>n},buildLanes:{get:()=>e,set:t=>{e=t}},updateCargo:{get:()=>r,set:t=>{r=t}}}),yield;
+/* Precomputed Navigable Water Corridor + Cached Shoreline Clearance + Broad/Narrow Phase (Zero-Allocation Hot Path) */
+const _p0=new t.THREE.Vector3,_p1=new t.THREE.Vector3,_p2=new t.THREE.Vector3;
+const _HW=.34*1.85,_HBOW=2.09*2.15,_HSTERN=1.71*2.15,_MARGIN=.9,_HWM=_HW+_MARGIN,_BFW=_HBOW+_MARGIN,_BST=_HSTERN+_MARGIN;
+const _COR_N=176,_corMaxR=[new Float32Array(_COR_N+1),new Float32Array(_COR_N+1)];
+let _corReady=!1,_corWaterKey=-9999,_corLaneRef=null,_decTick=0;
+const _laneFrame=(path,sVal,dir,outPos,outFwd)=>{
+const u=t.THREE.MathUtils.clamp((sVal+t.runLength)/(2*t.runLength),0,1),u0=Math.max(0,u-.004),u1=Math.min(1,u+.004);
+path.getPointAt(u,outPos),path.getPointAt(u0,_p1),path.getPointAt(u1,_p2);
+const dx=(_p2.x-_p1.x)*dir,dz=(_p2.z-_p1.z)*dir,dl=Math.hypot(dx,dz)||1;
+outFwd.set(dx/dl,0,dz/dl);return outPos
+};
+/* ตรวจความลึกน้ำแบบ Fail-Closed (ไม่มีข้อมูลภูมิประเทศหรือค่าไม่สมบูรณ์ให้ถือว่าไม่ปลอดภัย) */
+const _ptWet=(x,z,wy,minDepth)=>{
+const samp=t.sampleRepairedTerrain;if("function"!=typeof samp)return!1;
+const h=samp(x,z);return Number.isFinite(h)&&h<=wy-minDepth
+};
+/* Narrow Phase: ตรวจพื้นที่กวาดผ่านเต็มตัวเรือ (หัว-ท้าย-ซ้าย-ขวา + ขอบเผื่อ 0.9 หน่วย) */
+const _hullSafe=(cx,cz,fx,fz,wy)=>{
+const rx=-fz,rz=fx;
+if(!_ptWet(cx,cz,wy,.28))return!1;
+if(!_ptWet(cx+fx*_BFW,cz+fz*_BFW,wy,.22))return!1;
+if(!_ptWet(cx-fx*_BST,cz-fz*_BST,wy,.22))return!1;
+if(!_ptWet(cx+rx*_HWM,cz+rz*_HWM,wy,.22))return!1;
+if(!_ptWet(cx-rx*_HWM,cz-rz*_HWM,wy,.22))return!1;
+if(!_ptWet(cx+fx*_BFW+rx*_HWM,cz+fz*_BFW+rz*_HWM,wy,.22))return!1;
+if(!_ptWet(cx+fx*_BFW-rx*_HWM,cz+fz*_BFW-rz*_HWM,wy,.22))return!1;
+if(!_ptWet(cx-fx*_BST+rx*_HWM,cz-fz*_BST+rz*_HWM,wy,.22))return!1;
+if(!_ptWet(cx-fx*_BST-rx*_HWM,cz-fz*_BST-rz*_HWM,wy,.22))return!1;
+return!0
+};
+/* สร้าง Cache ขอบเขตเดินเรือปลอดภัยล่วงหน้า คำนวณใหม่เฉพาะเมื่อระดับน้ำหรือเลนเปลี่ยน */
+const _ensureCorridor=()=>{
+const wk=t.state?t.state.waterLevelPct:-1;
+if(_corReady&&_corWaterKey===wk&&_corLaneRef===t.cargoLanes[0])return!0;
+if(!t.cargoLanes.length||"function"!=typeof t.sampleRepairedTerrain){_corReady=!1;return!1}
+const wy=t.getWaterY(),rl=t.runLength;
+for(let li=0;li<2;li++){
+const path=t.cargoLanes[li],dir=0===li?1:-1,arr=_corMaxR[li];
+for(let k=0;k<=_COR_N;k++){
+const sVal=-rl+2*rl*(k/_COR_N);
+_laneFrame(path,sVal,dir,_p0,_p2);
+const rx=-_p2.z,rz=_p2.x;
+let best=-1;
+for(let off=0;off<=3.01;off+=.35){
+if(_hullSafe(_p0.x+rx*off,_p0.z+rz*off,_p2.x,_p2.z,wy))best=off;else break
+}
+arr[k]=best
+}}
+_corReady=!0,_corWaterKey=wk,_corLaneRef=t.cargoLanes[0];return!0
+};
+/* Broad Phase: ตรวจจาก Cache ตลอดช่วงเส้นทางแบบ O(1) ต่อจุดก่อนเข้าสู่ Narrow Phase */
+const _broadSafe=(dir,sStart,sEnd,reqOff)=>{
+if(!_corReady)return!1;
+const arr=_corMaxR[dir>0?0:1],rl=t.runLength;
+const k0=Math.max(0,Math.min(_COR_N,Math.floor((Math.min(sStart,sEnd)+rl)/(2*rl)*_COR_N)));
+const k1=Math.max(0,Math.min(_COR_N,Math.ceil((Math.max(sStart,sEnd)+rl)/(2*rl)*_COR_N)));
+for(let k=k0;k<=k1;k++)if(arr[k]<reqOff)return!1;
+return!0
+};
+/* ตรวจเส้นทางเปลี่ยนเลนแบบ Quintic ตลอดช่วง (รวมหัวเรือ ท้ายเรือ และมุมเลี้ยวจริงทุกช่วงย่อย) */
+const _transitionSafe=(path,sStart,dir,fromOff,toOff,shiftSpan,holdSpan)=>{
+if(!_ensureCorridor())return!1;
+const wy=t.getWaterY(),rl=t.runLength,maxOff=Math.max(fromOff,toOff);
+if(!_broadSafe(dir,sStart,sStart+dir*(shiftSpan+holdSpan),Math.max(0,maxOff-.35)))return!1;
+const tot=shiftSpan+holdSpan,steps=Math.max(12,Math.ceil(tot/2.2));
+for(let i=0;i<=steps;i++){
+const d=tot*(i/steps),ss=sStart+dir*d;
+if(Math.abs(ss)>=rl-2)continue;
+let off=toOff,slope=0;
+if(d<shiftSpan){const u=d/shiftSpan,sQ=u*u*u*(u*(6*u-15)+10),dsQ=30*u*u*(1-u)*(1-u)/shiftSpan;off=fromOff+(toOff-fromOff)*sQ,slope=(toOff-fromOff)*dsQ}
+_laneFrame(path,ss,dir,_p0,_p2);
+const rx=-_p2.z,rz=_p2.x,cx=_p0.x+rx*off,cz=_p0.z+rz*off;
+const yawD=Math.atan2(-slope,1),cY=Math.cos(yawD),sY=Math.sin(yawD);
+const hfx=_p2.x*cY-_p2.z*sY,hfz=_p2.x*sY+_p2.z*cY;
+if(!_hullSafe(cx,cz,hfx,hfz,wy))return!1
+}
+return!0
+};
+const o=(e,o,n)=>{e.dir=n,e.s=o,e.age=0,e.path=t.cargoLanes[n>0?0:1],e.g.visible=!0,t.varyCargo(e.g,n),e.g.userData.targetSpeed??=t.speed*(e.g.userData.speedMul??.675),e.curSpeed=e.g.userData.targetSpeed,e.av?((e.av.state="CRUISE"),(e.av.curOff=0),(e.av.startOff=0),(e.av.tgtOff=0),(e.av.dist=0),(e.av.lock=null),(e.av.wait=0)):e.av={state:"CRUISE",curOff:0,startOff:0,tgtOff:0,dist:0,lock:null,wait:0}},n=(e,o)=>{const cur=e.curSpeed??t.speed,off=e.av?e.av.curOff:0,out=new t.THREE.Vector3;_laneFrame(e.path,e.s+cur*o*e.dir,e.dir,out,_p2);if(Math.abs(off)>1e-4){out.x+=-_p2.z*off,out.z+=_p2.x*off}return out};
+function r(e,n,r){
+if(!t.cargoLanes.length)return;
+_ensureCorridor();
+const a=2===t.loadLevel?3:r?5:6;
+if(n&&t.cargoBoot&&!t.draining.length){t.cargoBoot=!1;for(let e=0;e<a;e++)o(t.cargoFleet[e],[16,-22,-100,94,132,-138][e],e%2?-1:1)}
+const wy=t.getWaterY(),runPlan=(_decTick++%2===0);
+for(const o of t.cargoFleet){
+if(!o.g.visible)continue;
+const ud=o.g.userData,baseTgt=ud.targetSpeed??(ud.targetSpeed=t.speed*(ud.speedMul??.675));
+let cap=baseTgt;
+for(const u of t.cargoFleet){if(u===o||!u.g.visible||u.dir!==o.dir)continue;const gap=(u.s-o.s)*o.dir;if(gap>0&&gap<94)cap=Math.min(cap,Math.max(0,(u.curSpeed??t.speed)*Math.min(1,(gap-18)/76)))}
+const av=o.av||(o.av={state:"CRUISE",curOff:0,startOff:0,tgtOff:0,dist:0,lock:null,wait:0}),cur0=o.curSpeed??baseTgt;
+if(runPlan){
 let risk=!1,threat=null,minSep=1e9;
-const uA=t.THREE.MathUtils.clamp((o.s+t.runLength)/(2*t.runLength),0,1);
-o.path.getPointAt(Math.max(0,uA-.004),_p1),o.path.getPointAt(Math.min(1,uA+.004),_p2);
-const ax=(_p2.x-_p1.x)*o.dir,az=(_p2.z-_p1.z)*o.dir,al=Math.hypot(ax,az)||1,afx=ax/al,afz=az/al,arx=-afz,arz=afx;
-const pAx=o.g.position.x,pAz=o.g.position.z,vAx=afx*cur0,vAz=afz*cur0;
+_laneFrame(o.path,o.s,o.dir,_p0,_p2);
+const afx=_p2.x,afz=_p2.z,pAx=o.g.position.x,pAz=o.g.position.z,vAx=afx*cur0,vAz=afz*cur0;
 for(const u of t.cargoFleet){
 if(u===o||!u.g.visible||u.dir===o.dir)continue;
-const uB=t.THREE.MathUtils.clamp((u.s+t.runLength)/(2*t.runLength),0,1);
-u.path.getPointAt(Math.max(0,uB-.004),_p1),u.path.getPointAt(Math.min(1,uB+.004),_p2);
-const bx=(_p2.x-_p1.x)*u.dir,bz=(_p2.z-_p1.z)*u.dir,bl=Math.hypot(bx,bz)||1,vB=u.curSpeed??t.speed;
-const rx=u.g.position.x-pAx,rz=u.g.position.z-pAz,vx=(bx/bl)*vB-vAx,vz=(bz/bl)*vB-vAz,vv=vx*vx+vz*vz;
+_laneFrame(u.path,u.s,u.dir,_p0,_p2);
+const vB=u.curSpeed??t.speed,rx=u.g.position.x-pAx,rz=u.g.position.z-pAz,vx=_p2.x*vB-vAx,vz=_p2.z*vB-vAz,vv=vx*vx+vz*vz;
 if(vv<1e-4)continue;
 const tcpa=Math.max(0,Math.min(CARGO_CFG.cpaHorizon,-(rx*vx+rz*vz)/vv));
-const cx=rx+vx*tcpa,cz=rz+vz*tcpa,dcpa=Math.hypot(cx,cz),along=rx*afx+rz*afz;
+const dcpa=Math.hypot(rx+vx*tcpa,rz+vz*tcpa),along=rx*afx+rz*afz;
 if(along>-10&&along<65&&tcpa>0&&dcpa<3.6&&dcpa<minSep){minSep=dcpa,risk=!0,threat=u}
 }
 if(risk&&threat){
-if("CRUISE"===av.state||"RECOVER"===av.state){
+if("CRUISE"===av.state||"RECOVER"===av.state||"APPROACH"===av.state){
 let bestOff=0;
-for(const cand of[CARGO_CFG.maxStarboardOff,2.1,1.4,.8]){if(_waterSafe(o.path,o.s,o.dir,cand,CARGO_CFG.shiftDist+14)){bestOff=cand;break}}
-if(bestOff>0){av.state="SHIFT",av.startOff=av.curOff,av.tgtOff=bestOff,av.dist=0,av.lock=threat}
-else{av.state="APPROACH",cap=Math.min(cap,baseTgt*.65)}
-}else if("APPROACH"===av.state){cap=Math.min(cap,baseTgt*.65)}
+if(_corReady){for(const cand of[CARGO_CFG.maxStarboardOff,2.1,1.4,.8]){if(_transitionSafe(o.path,o.s,o.dir,av.curOff,cand,CARGO_CFG.shiftDist,14)){bestOff=cand;break}}}
+if(bestOff>0){av.state="SHIFT",av.startOff=av.curOff,av.tgtOff=bestOff,av.dist=0,av.lock=threat,av.wait=0}
+else{av.state="APPROACH",av.lock=threat,cap=Math.min(cap,baseTgt*.55)}
+}
 }else if("SHIFT"===av.state||"PASSING"===av.state){
 let cleared=!0;
 if(av.lock&&av.lock.g.visible){const rx=av.lock.g.position.x-pAx,rz=av.lock.g.position.z-pAz,along=rx*afx+rz*afz;if(along>-12)cleared=!1}
-if(cleared&&_waterSafe(o.path,o.s,o.dir,0,CARGO_CFG.shiftDist)){av.state="RECOVER",av.startOff=av.curOff,av.tgtOff=0,av.dist=0,av.lock=null}
-}
-let cur=cur0;const loadM=1+.5*Math.max(0,Math.min(1,ud.cargoFrac??0)),tau=(cap>=cur?ud.tauAcc??4:ud.tauDec??2.5)*loadM;cur=cap<cur&&cap<baseTgt?cap:cur+(cap-cur)*(1-Math.exp(-e/Math.max(.1,tau))),cur=Math.min(cur,cap),o.curSpeed=cur,o.s+=cur*o.dir*e,o.age+=e;
-let latSlope=0;
+if(cleared&&_transitionSafe(o.path,o.s,o.dir,av.curOff,0,CARGO_CFG.shiftDist,4)){av.state="RECOVER",av.startOff=av.curOff,av.tgtOff=0,av.dist=0,av.lock=null}
+}else if("APPROACH"===av.state){av.state="CRUISE",av.lock=null}
+}else if("APPROACH"===av.state){cap=Math.min(cap,baseTgt*.55)}
+let cur=cur0;const loadM=1+.5*Math.max(0,Math.min(1,ud.cargoFrac??0)),tau=(cap>=cur?ud.tauAcc??4:ud.tauDec??2.5)*loadM;
+cur=cap<cur&&cap<baseTgt?cap:cur+(cap-cur)*(1-Math.exp(-e/Math.max(.1,tau))),cur=Math.min(cur,cap);
+const sNext=o.s+cur*o.dir*e;
+let offNext=av.curOff,latSlope=0,nextState=av.state,nextDist=av.dist;
 if("SHIFT"===av.state||"RECOVER"===av.state){
-av.dist+=cur*e;
-const uQ=Math.min(1,av.dist/CARGO_CFG.shiftDist),sQ=uQ*uQ*uQ*(uQ*(6*uQ-15)+10),dsQ=30*uQ*uQ*(1-uQ)*(1-uQ)/CARGO_CFG.shiftDist;
-av.curOff=av.startOff+(av.tgtOff-av.startOff)*sQ,latSlope=(av.tgtOff-av.startOff)*dsQ;
-if(uQ>=1){av.curOff=av.tgtOff,av.state="SHIFT"===av.state?"PASSING":"CRUISE"}
+nextDist=av.dist+cur*e;
+const uQ=Math.min(1,nextDist/CARGO_CFG.shiftDist),sQ=uQ*uQ*uQ*(uQ*(6*uQ-15)+10),dsQ=30*uQ*uQ*(1-uQ)*(1-uQ)/CARGO_CFG.shiftDist;
+offNext=av.startOff+(av.tgtOff-av.startOff)*sQ,latSlope=(av.tgtOff-av.startOff)*dsQ;
+if(uQ>=1){offNext=av.tgtOff,nextState="SHIFT"===av.state?"PASSING":"CRUISE"}
 }
-const n=t.runLength-o.s*o.dir;t.placeBoat(o.g,o.path,t.THREE.MathUtils.clamp((o.s+t.runLength)/(2*t.runLength),0,1),o.dir);
-if(Math.abs(av.curOff)>1e-4||Math.abs(latSlope)>1e-4){o.g.position.x+=arx*av.curOff,o.g.position.z+=arz*av.curOff,o.g.rotation.y+=Math.atan2(-latSlope,1)}
-o.renderAlpha=Math.min(o.age/3,n/(5*Math.max(.2,cur))),n<=0?(o.g.visible=!1,o.dir=-o.dir):t.boatMoving=!0}if(n||t.cargoFleet.some(t=>t.g.visible)||(t.cargoBoot=!0),!n||t.draining.length||t.cargoBoot)return;const g=t.cargoFleet.filter(t=>t.g.visible);if(g.length>=a)return;const i=t.cargoFleet.find(t=>!t.g.visible);for(const e of[i.dir||1,-(i.dir||1)])if(g.every(o=>o.dir!==e||t.runLength+o.s*e>94)){o(i,-e*t.runLength,e),t.placeBoat(i.g,i.path,e>0?0:1,e),i.renderAlpha=0,t.fadeObject(i.g,0);break}}const a=(e,o)=>e.path.getPointAt(t.THREE.MathUtils.clamp(o/e.duration,0,1))}
+/* ตรวจความปลอดภัยตำแหน่งถัดไปทุก Simulation Step ด้วยแนวสัมผัสจริง ณ sNext ก่อนอัปเดตตำแหน่ง */
+let safeStep=!0;
+if(Math.abs(sNext)<t.runLength-4&&Math.abs(offNext)>1e-4){
+_laneFrame(o.path,sNext,o.dir,_p0,_p2);
+const rxN=-_p2.z,rzN=_p2.x,cxN=_p0.x+rxN*offNext,czN=_p0.z+rzN*offNext;
+const ydN=Math.atan2(-latSlope,1),cN=Math.cos(ydN),sN=Math.sin(ydN);
+const fxN=_p2.x*cN-_p2.z*sN,fzN=_p2.x*sN+_p2.z*cN;
+safeStep=_corReady&&_hullSafe(cxN,czN,fxN,fzN,wy);
+if(!safeStep){
+if(Math.abs(av.curOff)>1e-4){
+av.state="RECOVER",av.startOff=av.curOff,av.tgtOff=0,av.dist=0,av.lock=null;
+offNext=Math.max(0,av.curOff-.35*cur*e),latSlope=0,nextState=offNext<=1e-4?"CRUISE":"RECOVER",nextDist=0;
+safeStep=_corReady&&_hullSafe(_p0.x+rxN*offNext,_p0.z+rzN*offNext,_p2.x,_p2.z,wy)
+}
+if(!safeStep){cur*=.35,offNext=av.curOff,latSlope=0}
+}}
+o.curSpeed=cur,o.s+=cur*o.dir*e,o.age+=e,av.curOff=offNext,av.state=nextState,av.dist=nextDist;
+const rem=t.runLength-o.s*o.dir;
+t.placeBoat(o.g,o.path,t.THREE.MathUtils.clamp((o.s+t.runLength)/(2*t.runLength),0,1),o.dir);
+if(Math.abs(av.curOff)>1e-4||Math.abs(latSlope)>1e-4){
+_laneFrame(o.path,o.s,o.dir,_p0,_p2);
+o.g.position.x+=-_p2.z*av.curOff,o.g.position.z+=_p2.x*av.curOff,o.g.rotation.y+=Math.atan2(-latSlope,1)
+}
+o.renderAlpha=Math.min(o.age/3,rem/(5*Math.max(.2,cur))),rem<=0?(o.g.visible=!1,o.dir=-o.dir):t.boatMoving=!0}
+if(n||t.cargoFleet.some(t=>t.g.visible)||(t.cargoBoot=!0),!n||t.draining.length||t.cargoBoot)return;const g=t.cargoFleet.filter(t=>t.g.visible);if(g.length>=a)return;const i=t.cargoFleet.find(t=>!t.g.visible);for(const e of[i.dir||1,-(i.dir||1)])if(g.every(o=>o.dir!==e||t.runLength+o.s*e>94)){o(i,-e*t.runLength,e),t.placeBoat(i.g,i.path,e>0?0:1,e),i.renderAlpha=0,t.fadeObject(i.g,0);break}}const a=(e,o)=>e.path.getPointAt(t.THREE.MathUtils.clamp(o/e.duration,0,1))}
 /* ระบบสร้างโมเดลเรือบรรทุกสินค้า 3 ตระกูล 5 แบบ สินค้าผ้าใบ แสง LED 5750K (โคม+ลำแสง+ผิวน้ำรวมแบบ Bounded Union) ความเฉื่อย และคลื่นประจำลำ */
 import{level as centralTier}from"../core/ระบบผู้คน.js";
 /* ค่าคงที่เฉพาะเรือบรรทุกสินค้าที่ได้รับอนุมัติ เก็บไว้จุดเดียวไม่กระจายซ้ำ */
@@ -258,7 +369,7 @@ for(const at of[aW0,aW1,aW2,aW3,aWM])at.setUsage(T.DynamicDrawUsage);
 const waterBeamMat=new T.ShaderMaterial({
 uniforms:{uGain:{value:0},uColor:{value:ledCol},uWetMask:{value:wetMaskTex},uMaskBounds:{value:maskU},uTime:o.harbourTime},
 vertexShader:"attribute vec4 aH0,aH1,aH2,aH3,aMeta;varying vec2 vWxz,vUv;varying vec4 vH0,vH1,vH2,vH3,vMeta;void main(){vUv=uv;vH0=aH0;vH1=aH1;vH2=aH2;vH3=aH3;vMeta=aMeta;vec4 wp=modelMatrix*instanceMatrix*vec4(position,1.);vWxz=wp.xz;gl_Position=projectionMatrix*viewMatrix*wp;}",
-fragmentShader:"uniform float uGain,uTime;uniform vec3 uColor;uniform sampler2D uWetMask;uniform vec4 uMaskBounds;varying vec2 vWxz,vUv;varying vec4 vH0,vH1,vH2,vH3,vMeta;float spot(vec2 p,vec4 h,vec2 fwd,vec2 right){if(h.w<=.001)return 0.;vec2 d=p-h.xy;float z=dot(d,fwd),x=dot(d,right);float rx=max(.85,h.z),rz=rx*2.55;float r=length(vec2(x/rx,z/rz));if(r>=1.)return 0.;float rad=1.-smoothstep(0.,1.,r);return rad*rad*h.w;}void main(){vec2 mUv=(vWxz-uMaskBounds.xy)*uMaskBounds.zw;float inB=step(0.,mUv.x)*step(mUv.x,1.)*step(0.,mUv.y)*step(mUv.y,1.);float wet=inB*texture2D(uWetMask,clamp(mUv,0.,1.)).r;if(wet<.01)discard;float edge=min(min(vUv.x,1.-vUv.x),min(vUv.y,1.-vUv.y));float eMask=smoothstep(0.,.36,edge);if(eMask<=.001)discard;vec2 fwd=vec2(vMeta.x,vMeta.y),right=vec2(fwd.y,-fwd.x);float a0=spot(vWxz,vH0,fwd,right),a1=spot(vWxz,vH1,fwd,right),a2=spot(vWxz,vH2,fwd,right),a3=spot(vWxz,vH3,fwd,right);float acc=1.-(1.-a0)*(1.-a1)*(1.-a2)*(1.-a3);float wave=.94+.06*sin(vWxz.x*1.15+uTime*1.35)*cos(vWxz.y*.95-uTime*1.1);float a=acc*eMask*wet*vMeta.z*uGain*.345*wave;if(a<.002)discard;gl_FragColor=vec4(uColor,a);}",
+fragmentShader:"uniform float uGain,uTime;uniform vec3 uColor;uniform sampler2D uWetMask;uniform vec4 uMaskBounds;varying vec2 vWxz,vUv;varying vec4 vH0,vH1,vH2,vH3,vMeta;float spot(vec2 p,vec4 h,vec2 fwd,vec2 right){if(h.w<=.001)return 0.;vec2 d=p-h.xy;float z=dot(d,fwd),x=dot(d,right);float rx=max(.85,h.z)*1.5,rz=rx*2.55;float r=length(vec2(x/rx,z/rz));if(r>=1.)return 0.;float rad=1.-smoothstep(0.,1.,r);return rad*rad*rad*h.w;}void main(){vec2 mUv=(vWxz-uMaskBounds.xy)*uMaskBounds.zw;float inB=step(0.,mUv.x)*step(mUv.x,1.)*step(0.,mUv.y)*step(mUv.y,1.);float wet=inB*texture2D(uWetMask,clamp(mUv,0.,1.)).r;if(wet<.01)discard;float edge=min(min(vUv.x,1.-vUv.x),min(vUv.y,1.-vUv.y));float eMask=smoothstep(0.,.36,edge);if(eMask<=.001)discard;vec2 fwd=vec2(vMeta.x,vMeta.y),right=vec2(fwd.y,-fwd.x);float a0=spot(vWxz,vH0,fwd,right),a1=spot(vWxz,vH1,fwd,right),a2=spot(vWxz,vH2,fwd,right),a3=spot(vWxz,vH3,fwd,right);float acc=1.-(1.-a0)*(1.-a1)*(1.-a2)*(1.-a3);float wave=.94+.06*sin(vWxz.x*1.15+uTime*1.35)*cos(vWxz.y*.95-uTime*1.1);float a=acc*eMask*wet*vMeta.z*uGain*.345*wave;if(a<.002)discard;gl_FragColor=vec4(uColor,a);}",
 transparent:!0,depthTest:!0,depthWrite:!1,polygonOffset:!0,polygonOffsetFactor:-1,polygonOffsetUnits:-1,side:T.FrontSide
 });
 const beamMesh=new T.InstancedMesh(waterGeo,waterBeamMat,maxV);
@@ -273,7 +384,7 @@ aAirP.setUsage(T.DynamicDrawUsage),aAirH.setUsage(T.DynamicDrawUsage);
 const airMat=new T.ShaderMaterial({
 uniforms:{uGain:{value:0},uColor:{value:ledCol},uWaterY:{value:0}},
 vertexShader:"attribute vec4 aP,aH;varying float vT,vA,vWY,vRim;void main(){vec3 P=aP.xyz,H=aH.xyz,D=H-P;float len=max(length(D),.01);vec3 dir=D/len;vec3 up=abs(dir.y)<.98?vec3(0.,1.,0.):vec3(1.,0.,0.);vec3 rt=normalize(cross(up,dir)),fw=cross(dir,rt);float t=.5-position.y;float rad=mix(.055,max(aH.w,.22),t);vec2 cir=normalize(vec2(position.x,position.z));vec3 wp=P+dir*(t*len)+(rt*cir.x+fw*cir.y)*rad;vec3 nW=normalize(rt*cir.x+fw*cir.y);vec3 vW=normalize(cameraPosition-wp);vRim=abs(dot(nW,vW));vT=t;vA=aP.w;vWY=wp.y;gl_Position=projectionMatrix*viewMatrix*vec4(wp,1.);}",
-fragmentShader:"uniform float uGain,uWaterY;uniform vec3 uColor;varying float vT,vA,vWY,vRim;void main(){if(vWY<uWaterY)discard;float r=sqrt(max(0.,1.-vRim*vRim));float rad=1.-smoothstep(0.,1.,r);float lon=smoothstep(0.,.14,vT)*(1.-smoothstep(0.,1.,vT))*(1.-smoothstep(.82,1.,vT));float a=rad*rad*lon*vA*uGain*.0675;if(a<.001)discard;gl_FragColor=vec4(uColor,a);}",
+fragmentShader:"uniform float uGain,uWaterY;uniform vec3 uColor;varying float vT,vA,vWY,vRim;void main(){if(vWY<uWaterY)discard;float r=sqrt(max(0.,1.-vRim*vRim));float rad=1.-smoothstep(0.,1.,r);float lon=smoothstep(0.,.14,vT)*(1.-smoothstep(.65,1.,vT));float a=rad*rad*lon*vA*uGain*.135;if(a<.001)discard;gl_FragColor=vec4(uColor,a);}",
 transparent:!0,depthTest:!0,depthWrite:!1,side:T.FrontSide
 });
 const airMesh=new T.InstancedMesh(airGeo,airMat,maxL);
@@ -360,7 +471,7 @@ airMesh.visible=!0,airMesh.instanceMatrix.needsUpdate=aAirP.needsUpdate=aAirH.ne
 /* วางแผ่นแสงผิวน้ำรวม 1 ผืนต่อเรือที่ getWaterY()+0.036 ครอบจุดตกกระทบจริงทั้ง 3–4 ดวง */
 if(validHits>0&&beamMesh.count<maxV){
 const bi=beamMesh.count++,cx=avgX/validHits,cz=avgZ/validHits,yaw=g.rotation.y,sY=Math.sin(yaw),cY=Math.cos(yaw);
-tmpObj.position.set(cx,wy+CARGO_CFG.waterOffset,cz),tmpObj.rotation.set(0,yaw,0),tmpObj.scale.set(maxR*4.4,1,maxR*6.8),tmpObj.updateMatrix();
+tmpObj.position.set(cx,wy+CARGO_CFG.waterOffset,cz),tmpObj.rotation.set(0,yaw,0),tmpObj.scale.set(maxR*6.6,1,maxR*10.2),tmpObj.updateMatrix();
 beamMesh.setMatrixAt(bi,tmpObj.matrix);
 aW0.setXYZW(bi,hitBuf[0][0],hitBuf[0][1],hitBuf[0][2],hitBuf[0][3]);
 aW1.setXYZW(bi,hitBuf[1][0],hitBuf[1][1],hitBuf[1][2],hitBuf[1][3]);
