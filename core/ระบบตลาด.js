@@ -192,60 +192,260 @@ let totalLen=0,edgeOff=.62*rwScale,depth=1,stretch=1,groundY=null,sampleRoadS=nu
 const BP_SCALE=1.9,BP_SIZE=.86*BP_SCALE,BP_RADIUS=.072*BP_SCALE,BP_HALF=.5*BP_SIZE,BP_OUTER=BP_HALF+.03,xform=(e,t,r,n,o,a,s,i)=>[e+a*n+i*o*stretch,t+s,r-a*o+i*n*stretch];
 const [minShops,maxShops]=cfg.stallRange||[30,50];
 slotBudget=Number.isFinite(p.testSlotBudget)?Math.max(minShops,Math.min(maxShops,Math.round(p.testSlotBudget))):minShops+Math.floor(rngLayout()*(maxShops-minShops+1));
-if("area_b_plot"===cfg.layoutMode){
-/* โหมดผังพื้นที่ตลาดคลองถมรูปตัว b (1 แถวหน้ายื่นซ้าย 3 ล็อก + 5 แถวใน + 3 ช่องเดิน + บ้านลมซ้าย/ขวา อ่านภูมิประเทศอย่างเดียว) */
-if(!latLngToXZ||!Array.isArray(cfg.boundaryPolygon)||cfg.boundaryPolygon.length<4||!cfg.roadAnchor)return blocked("BLOCKED_UNVERIFIED_BOUNDARY");
-const pA=latLngToXZ(cfg.roadAnchor.startLat,cfg.roadAnchor.startLng),pB=latLngToXZ(cfg.roadAnchor.endLat,cfg.roadAnchor.endLng),adx=pB.x-pA.x,adz=pB.z-pA.z;
-totalLen=Math.hypot(adx,adz);if(totalLen<4)return blocked("BLOCKED_AREA_TOO_SMALL");
-const etx=adx/totalLen,etz=adz/totalLen,esx=-etz,esz=etx,yawE=Math.atan2(etx,etz),yawS=Math.atan2(esx,esz),yawN=Math.atan2(-esx,-esz);
-const pRef=latLngToXZ(cfg.roadAnchor.startLat+.001,cfg.roadAnchor.startLng),refD=Math.hypot(pRef.x-pA.x,pRef.z-pA.z);metersPerUnit=refD>1e-6?111.32/refD:34.85;
-const elevFn="function"==typeof p.getElevationAtXZ?p.getElevationAtXZ:("function"==typeof p.sampleRepairedTerrain?p.sampleRepairedTerrain:null);
-if(!elevFn)return blocked("BLOCKED_NO_TERRAIN");
-groundY=(e,t)=>elevFn(e,t);
-const waterY=Number.isFinite(p.marketSurface?.()?.water)?p.marketSurface().water:1.04;
-const toWorld=(e,t,r=new THREE.Vector3)=>r.set(pA.x+etx*e+esx*t,groundY(pA.x+etx*e+esx*t,pA.z+etz*e+esz*t),pA.z+etz*e+esz*t);
-sampleRoadS=(e,t=new THREE.Vector3)=>toWorld(e,.65,t);tangentRoadS=(e,t=new THREE.Vector3)=>t.set(etx,0,etz);
-sampleAt=(e,t=new THREE.Vector3)=>sampleRoadS(Math.max(0,Math.min(1,e))*totalLen,t);tangentAt=(e,t=new THREE.Vector3)=>t.set(etx,0,etz);
-fitsFootprint=(e,t=.008,r=null)=>{if(!(e.hw>0&&e.hl>0&&Number.isFinite(e.x+e.z+e.hw+e.hl)))return!1;for(let n=0;n<occupied.length;n++)if(occupied[n]!==r&&!obbSeparated(e,occupied[n],t))return!1;return!0};
-makeStallBox=(e,t)=>{const r=structBounds(t,e.row,-e.side),n=Math.cos(e.yaw),o=Math.sin(e.yaw),a=xform(e.x,e.y,e.z,n,o,r.cx,0,r.cz);return{x:a[0],z:a[2],hw:r.hw,hl:r.hl,physHw:r.physHw,physHl:r.physHl,rx:e.rx,rz:e.rz,tx:e.tx,tz:e.tz,u:e.u,s:e.s,lat:e.lat,tag:"stall",stall:e}};
-/* จองพื้นที่บ้านลม 1.9 เท่าแบบสุ่มซ้ายหรือขวาในโซนด้านในก่อนจัดสรรแผงร้านค้า */
+if(cfg.layoutMode==="area_b_plot"){
+/* โหมดผังพื้นที่รูปตัว b: ชิดขอบถนนจริง ตรวจขอบเขตโพลีกอนเต็มรูป เว้นลำต้นไม้ 1 หน่วย และสร้างกราฟทางเดินหลบสิ่งกีดขวางครั้งเดียวตอนสร้างตลาด */
+const anc=cfg.roadAnchor,polyLL=cfg.boundaryPolygon;
+if(!anc||!Array.isArray(polyLL)||polyLL.length<4)return blocked("BLOCKED_KLONGTHOM_BOUNDARY");
+const pA=latLngToXZ(anc.startLat,anc.startLng),pB=latLngToXZ(anc.endLat,anc.endLng);
+const dxA=pB.x-pA.x,dzA=pB.z-pA.z;
+totalLen=Math.hypot(dxA,dzA);
+if(totalLen<2)return blocked("BLOCKED_KLONGTHOM_BOUNDARY");
+const etx=dxA/totalLen,etz=dzA/totalLen;
+/* คำนวณเวกเตอร์เข้าสู่แปลงตลาดจากจุดศูนย์กลางโพลีกอนจริง (ไม่เดาทิศจากมุมกล้อง) */
+const polyXZ=polyLL.map(([la,ln])=>latLngToXZ(la,ln));
+let pcx=0,pcz=0;for(const pt of polyXZ){pcx+=pt.x;pcz+=pt.z}pcx/=polyXZ.length;pcz/=polyXZ.length;
+let esx=-etz,esz=etx;
+if((pcx-pA.x)*esx+(pcz-pA.z)*esz<0){esx=-esx;esz=-esz}
+const pRefM=latLngToXZ(anc.startLat+.001,anc.startLng);
+const refDistU=Math.hypot(pRefM.x-pA.x,pRefM.z-pA.z);
+metersPerUnit=refDistU>1e-6?111.32/refDistU:34.85;
+/* แปลงพิกัดท้องถิ่น (a ตามแนวหน้าตลาด, s ลึกเข้าในแปลง) เป็นพิกัดโลก */
+const toW=(a,s)=>({x:pA.x+etx*a+esx*s,z:pA.z+etz*a+esz*s});
+const toLocal=(wx,wz)=>{const rx=wx-pA.x,rz=wz-pA.z;return{a:rx*etx+rz*etz,s:rx*esx+rz*esz}};
+groundY=(x,z)=>{const h=typeof p.getElevationAtXZ==="function"?p.getElevationAtXZ(x,z):typeof p.sampleRepairedTerrain==="function"?p.sampleRepairedTerrain(x,z)*(p.scaleY||6.5):2.5;return Number.isFinite(h)?h:2.5};
+const waterLvl=Number.isFinite(p.marketSurface?.()?.water)?p.marketSurface().water:1.04;
+sampleRoadS=(sL,out=new THREE.Vector3)=>{const w=toW(sL,.22);return out.set(w.x,groundY(w.x,w.z),w.z)};
+tangentRoadS=(sL,out=new THREE.Vector3)=>out.set(etx,0,etz);
+sampleAt=(u,out=new THREE.Vector3)=>sampleRoadS(Math.max(0,Math.min(1,u))*totalLen,out);
+tangentAt=(u,out=new THREE.Vector3)=>out.set(etx,0,etz);
+
+/* แคชพื้นที่แบบสถิตครั้งเดียวตอนสร้างตลาด: (1) ขอบเขตโพลีกอน (2) ลำต้นไม้จริง (3) เมชถนนจริง */
+let minX=1e9,maxX=-1e9,minZ=1e9,maxZ=-1e9;
+for(const pt of polyXZ){if(pt.x<minX)minX=pt.x;if(pt.x>maxX)maxX=pt.x;if(pt.z<minZ)minZ=pt.z;if(pt.z>maxZ)maxZ=pt.z}
+const ptInPoly=(x,z)=>{let inside=!1;for(let i=0,j=polyXZ.length-1;i<polyXZ.length;j=i++){const xi=polyXZ[i].x,zi=polyXZ[i].z,xj=polyXZ[j].x,zj=polyXZ[j].z;if(((zi>z)!==(zj>z))&&(x<(xj-xi)*(z-zi)/((zj-zi)||1e-9)+xi))inside=!inside}return inside};
+const segX=(ax,az,bx,bz,cx,cz,dx,dz)=>{const ccw=(p1x,p1z,p2x,p2z,p3x,p3z)=>(p3z-p1z)*(p2x-p1x)-(p2z-p1z)*(p3x-p1x);const d1=ccw(ax,az,bx,bz,cx,cz),d2=ccw(ax,az,bx,bz,dx,dz),d3=ccw(cx,cz,dx,dz,ax,az),d4=ccw(cx,cz,dx,dz,bx,bz);return((d1>1e-7&&d2<-1e-7)||(d1<-1e-7&&d2>1e-7))&&((d3>1e-7&&d4<-1e-7)||(d3<-1e-7&&d4>1e-7))};
+const boxCorners=b=>[[b.x+b.rx*b.hw+b.tx*b.hl,b.z+b.rz*b.hw+b.tz*b.hl],[b.x-b.rx*b.hw+b.tx*b.hl,b.z-b.rz*b.hw+b.tz*b.hl],[b.x-b.rx*b.hw-b.tx*b.hl,b.z-b.rz*b.hw-b.tz*b.hl],[b.x+b.rx*b.hw-b.tx*b.hl,b.z+b.rz*b.hw-b.tz*b.hl]];
+const boxInPoly=b=>{const cs=boxCorners(b);for(let i=0;i<4;i++)if(!ptInPoly(cs[i][0],cs[i][1]))return!1;for(let i=0;i<4;i++){const c1=cs[i],c2=cs[(i+1)&3];for(let j=0;j<polyXZ.length;j++){const p1=polyXZ[j],p2=polyXZ[(j+1)%polyXZ.length];if(segX(c1[0],c1[1],c2[0],c2[1],p1.x,p1.z,p2.x,p2.z))return!1}}return!0};
+
+/* อ่านตำแหน่งและรัศมีลำต้นไม้จริงจากฉาก (ไม่ใช้ขอบทรงพุ่ม) */
+const treeClearU=Number.isFinite(cfg.treeClearanceU)?cfg.treeClearanceU:1;
+const treeTrunks=[];
+const roadTris=[];
+if(p.scene){
+p.scene.updateMatrixWorld(!0);
+const m4=new THREE.Matrix4,vp=new THREE.Vector3,vq=new THREE.Quaternion,vs=new THREE.Vector3;
+const vA=new THREE.Vector3,vB=new THREE.Vector3,vC=new THREE.Vector3;
+p.scene.traverse(obj=>{
+if(obj.isInstancedMesh&&obj.geometry?.type==="CylinderGeometry"&&obj.count>100){
+obj.geometry.computeBoundingBox();
+const bb=obj.geometry.boundingBox;
+const baseRad=bb?Math.max(Math.abs(bb.max.x),Math.abs(bb.min.x),Math.abs(bb.max.z),Math.abs(bb.min.z)):1;
+for(let i=0;i<obj.count;i++){
+obj.getMatrixAt(i,m4);m4.premultiply(obj.matrixWorld);m4.decompose(vp,vq,vs);
+if(vp.x<minX-3.2||vp.x>maxX+3.2||vp.z<minZ-3.2||vp.z>maxZ+3.2)continue;
+const rad=Math.max(vs.x,vs.z)*baseRad;
+if(rad<.075)continue;
+/* กรองกิ่งระดับสูง เก็บเฉพาะลำต้นหลักที่ติดพื้น */
+const dup=treeTrunks.find(t=>Math.hypot(t.x-vp.x,t.z-vp.z)<.45);
+if(dup){if(rad>dup.r){dup.r=rad;dup.x=vp.x;dup.z=vp.z}}else treeTrunks.push({x:vp.x,z:vp.z,r:rad});
+}
+}else if(obj.isMesh&&!obj.isInstancedMesh&&!(obj.name&&obj.name.startsWith("market-"))){
+const col=obj.material?.color?.getHex?.();
+if(col===0xa3a7aa||col===0x777b80){
+const pos=obj.geometry?.attributes?.position;if(!pos)return;
+const idx=obj.geometry.index,nT=idx?idx.count/3:pos.count/3;
+for(let t=0;t<nT;t++){
+const i0=idx?idx.getX(t*3):t*3,i1=idx?idx.getX(t*3+1):t*3+1,i2=idx?idx.getX(t*3+2):t*3+2;
+vA.fromBufferAttribute(pos,i0).applyMatrix4(obj.matrixWorld);
+vB.fromBufferAttribute(pos,i1).applyMatrix4(obj.matrixWorld);
+vC.fromBufferAttribute(pos,i2).applyMatrix4(obj.matrixWorld);
+const mx=(vA.x+vB.x+vC.x)/3,mz=(vA.z+vB.z+vC.z)/3;
+if(mx>=minX-2&&mx<=maxX+2&&mz>=minZ-2&&mz<=maxZ+2)roadTris.push([vA.x,vA.z,vB.x,vB.z,vC.x,vC.z]);
+}
+}
+}
+});
+}
+/* ตรวจระยะจริงจากขอบลำต้นไม้ถึงขอบ OBB ของร้านค้า/บ้านลม (>= 1 หน่วยโลก) */
+const distBoxToPt=(b,px,pz)=>{const dx=px-b.x,dz=pz-b.z,lu=dx*b.rx+dz*b.rz,lv=dx*b.tx+dz*b.tz;const cu=Math.max(-b.hw,Math.min(b.hw,lu)),cv=Math.max(-b.hl,Math.min(b.hl,lv));return Math.hypot(lu-cu,lv-cv)};
+const clearOfTrees=(b,extra=treeClearU)=>{for(const tr of treeTrunks){if(distBoxToPt(b,tr.x,tr.z)<tr.r+extra-1e-6)return!1}return!0};
+const minTreeClearanceOf=b=>{let best=1e9;for(const tr of treeTrunks){const d=distBoxToPt(b,tr.x,tr.z)-tr.r;if(d<best)best=d}return best};
+/* ตรวจการทับผิวถนนจริง (ทั้งมุมและขอบ OBB) */
+const ptInTri=(px,pz,t)=>{const d1=(px-t[2])*(t[1]-t[3])-(t[0]-t[2])*(pz-t[3]),d2=(px-t[4])*(t[3]-t[5])-(t[2]-t[4])*(pz-t[5]),d3=(px-t[0])*(t[5]-t[1])-(t[4]-t[0])*(pz-t[1]);return!(((d1<0)||(d2<0)||(d3<0))&&((d1>0)||(d2>0)||(d3>0)))};
+const hitsRoad=b=>{if(!roadTris.length)return!1;const cs=boxCorners(b);for(const t of roadTris){for(let i=0;i<4;i++)if(ptInTri(cs[i][0],cs[i][1],t))return!0;if(ptInTri(b.x,b.z,t))return!0}return!1};
+/* วัดขอบถนนด้านติดแปลงตลาดจริงตามระยะ a (รองรับความโค้ง/เอียงของถนน) */
+const sampleRoadEdgeS=a=>{let bestS=0;for(const t of roadTris){for(let k=0;k<6;k+=2){const lc=toLocal(t[k],t[k+1]);if(lc.a>=-.05&&Math.abs(lc.a-a)<=.75&&lc.s>=-.25&&lc.s<=.25&&lc.s>bestS)bestS=lc.s}}return bestS};
+const dryBox=b=>{const cs=boxCorners(b);for(let i=0;i<4;i++)if(groundY(cs[i][0],cs[i][1])<=waterLvl+.14)return!1;return groundY(b.x,b.z)>waterLvl+.14};
+
+occupied=[];
+fitsFootprint=(box,pad=.008,ignore=null)=>{
+if(!boxInPoly(box)||hitsRoad(box)||!dryBox(box)||!clearOfTrees(box,treeClearU))return!1;
+for(const o of occupied)if(o!==ignore&&!obbSeparated(box,o,pad))return!1;
+return!0;
+};
+makeStallBox=(st,sc)=>{const sb=structBounds(sc,depth);return{x:st.x,z:st.z,rx:st.rx,rz:st.rz,tx:st.tx,tz:st.tz,hw:sb.hw,hl:sb.hl}};
+
+/* วางบ้านลม 190% (ซ้ายหรือขวาแบบสุ่ม) ก่อนวางแผงค้า โดยตรวจขอบเขต ลำต้นไม้ 1 หน่วย และถนนจริง */
 const bpTheme=p.testBallPitTheme==="space_adventure"||p.testBallPitTheme==="rainbow_castle"?p.testBallPitTheme:resolveSessionBallPitTheme(marketId,rngColor);
-const bpCands=[{end:"left",a:2.75,s:4.35,yaw:yawN},{end:"right",a:6.25,s:4.35,yaw:yawN}];
-const firstIdx=typeof p.testBallPitEnd==="number"?(p.testBallPitEnd?1:0):(rngLayout()<.5?0:1),tryBp=[bpCands[firstIdx],bpCands[1-firstIdx]];
-for(const c of tryBp){
-const bpCs=Math.cos(c.yaw),bpSn=Math.sin(c.yaw),bpRx=bpCs,bpRz=-bpSn,bpTx=bpSn,bpTz=bpCs,wp=toWorld(c.a,c.s);
-let ok=!0,top=-1/0;for(let i=-4;i<=4;i++)for(let j=-4;j<=4;j++){const x=wp.x+BP_OUTER*(i*bpRx+j*bpTx)/4,z=wp.z+BP_OUTER*(i*bpRz+j*bpTz)/4,h=groundY(x,z);if(!Number.isFinite(h)||h<=waterY+.15)ok=!1;if(h>top)top=h}
-if(!ok)continue;
-const bpBox={x:wp.x,z:wp.z,hw:BP_OUTER,hl:BP_OUTER,physHw:BP_OUTER,physHl:BP_OUTER,rx:bpRx,rz:bpRz,tx:bpTx,tz:bpTz,u:c.a/totalLen,s:c.a,lat:c.s,tag:"ball_pit"};
-const ex=wp.x+bpTx*(BP_OUTER+.22),ez=wp.z+bpTz*(BP_OUTER+.22),entryBox={x:ex,z:ez,hw:.42,hl:.22,physHw:.42,physHl:.22,rx:bpRx,rz:bpRz,tx:bpTx,tz:bpTz,u:c.a/totalLen,s:c.a,lat:c.s,tag:"bp_entry"};
-if(fitsFootprint(bpBox,.02)&&fitsFootprint(entryBox,.02)){ballPit={end:c.end,u:c.a/totalLen,s:c.a,side:1,lat:c.s,x:wp.x,y:top,z:wp.z,yaw:c.yaw,rx:bpRx,rz:bpRz,tx:bpTx,tz:bpTz,size:BP_SIZE,radius:BP_RADIUS,scale:BP_SCALE,landCount:625,streetCount:0,theme:bpTheme,slotsConsumed:4,footprintSlotsEst:+(4*BP_SCALE*BP_SCALE).toFixed(2),box:bpBox,entryBox};occupied.push(bpBox,entryBox);break}
+const bpLeftFirst=rngLayout()<.5;
+const bpCandidates=bpLeftFirst
+?[{end:"left",a:4.65,s:5.10},{end:"left",a:4.85,s:5.00},{end:"right",a:6.22,s:5.10},{end:"right",a:6.00,s:5.00}]
+:[{end:"right",a:6.22,s:5.10},{end:"right",a:6.00,s:5.00},{end:"left",a:4.65,s:5.10},{end:"left",a:4.85,s:5.00}];
+for(const c of bpCandidates){
+const wp=toW(c.a,c.s);
+const bpRx=-esx,bpRz=-esz,bpTx=etx,bpTz=etz,bpYaw=Math.atan2(bpRx,bpRz);
+const bpBox={x:wp.x,z:wp.z,rx:bpRx,rz:bpRz,tx:bpTx,tz:bpTz,hw:BP_OUTER+.04,hl:BP_OUTER+.04};
+const entryBox={x:wp.x+bpRx*(BP_OUTER+.30),z:wp.z+bpRz*(BP_OUTER+.30),rx:bpRx,rz:bpRz,tx:bpTx,tz:bpTz,hw:.22,hl:.34};
+if(fitsFootprint(bpBox,.02)&&fitsFootprint(entryBox,.02)){
+ballPit={end:c.end,u:c.a/totalLen,s:c.a,side:1,lat:c.s,x:wp.x,y:groundY(wp.x,wp.z),z:wp.z,yaw:bpYaw,rx:bpRx,rz:bpRz,tx:bpTx,tz:bpTz,size:BP_SIZE,radius:BP_RADIUS,scale:BP_SCALE,theme:bpTheme,box:bpBox,entryBox};
+occupied.push(bpBox);occupied.push(entryBox);
+break;
+}
 }
 if(!ballPit)return blocked("BLOCKED_KLONGTHOM_BALLPIT");
-/* สร้างช่องแผงด้านหน้า 1 แถว (ยื่นซ้าย 3 ล็อก เว้นช่องเดิน 3 ช่อง นั่งพื้น 80% โต๊ะ 20%) และแผงด้านใน 5 แถว */
-const walkA=[1.85,4.25,6.55],addCand=(row,aPos,sPos,yaw,forceStruct)=>{const wp=toWorld(aPos,sPos),cs=Math.cos(yaw),sn=Math.sin(yaw);candidates.push({id:candidates.length,row,side:1,idx:candidates.length,u:Math.max(0,Math.min(1,aPos/totalLen)),s:aPos,lat:sPos,x:wp.x,y:wp.y,z:wp.z,yaw,rx:cs,rz:-sn,tx:sn,tz:cs,hw:.20,hl:.20,used:!1,forceStruct})};
-const frontSlots=[.25,.72,1.19,2.30,2.78,3.26,3.74,4.72,5.20,5.68,6.12,6.98];
-for(let fi=0;fi<frontSlots.length;fi++)addCand("left",frontSlots[fi],.28,yawE,fi%5===2?"table":"tarp");
-const innerS=[1.35,2.08,2.81,3.54,4.27],innerA=[2.32,2.78,3.24,3.70,4.72,5.18,5.64,6.08,6.98];
-for(let ri=0;ri<innerS.length;ri++)for(let ai=0;ai<innerA.length;ai++)addCand(ri<2?"right":ri===2?"center":"left",innerA[ai],innerS[ri],ri%2?yawN:yawS,null);
-for(const c of candidates)if(!obbSeparated(c,ballPit.box,.04)||!obbSeparated(c,ballPit.entryBox,.03)){c.used=!0;bpDisplacedSlots++}
-ballPit.displacedSlots=bpDisplacedSlots;
-const avail=candidates.filter(c=>!c.used);totalUsableSlots=avail.length;
-if(totalUsableSlots<minShops)return blocked("BLOCKED_KLONGTHOM_CAPACITY");
-normalTarget=Math.min(totalUsableSlots,slotBudget);
-/* คัดเลือกแผงด้านหน้าก่อนแล้วกระจายให้ครบทั้ง 5 แถวด้านในโดยไม่ซ้อนทับ */
-const frontAvail=avail.filter(c=>c.lat<.5),innerAvail=avail.filter(c=>c.lat>=.5);
-for(let i=innerAvail.length-1;i>0;i--){const j=Math.floor(rngLayout()*(i+1));const tmp=innerAvail[i];innerAvail[i]=innerAvail[j];innerAvail[j]=tmp}
-const orderedPick=[...frontAvail,...innerAvail];
-for(const c of orderedPick){if(selectedStalls.length>=normalTarget)break;const box={x:c.x,z:c.z,hw:c.hw,hl:c.hl,physHw:c.hw,physHl:c.hl,rx:c.rx,rz:c.rz,tx:c.tx,tz:c.tz,u:c.u,s:c.s,lat:c.lat,tag:"stall",stall:c};if(!fitsFootprint(box,.012))continue;c.used=!0;c.box=box;occupied.push(box);selectedStalls.push(c)}
-if(selectedStalls.length<minShops)return blocked("BLOCKED_KLONGTHOM_MIN_STALLS");
-/* สร้างกราฟทางเดินเชื่อมต่อ (ประตูถนนซ้าย-ขวา + ทางเดินหน้าตลาด + 3 ช่องเดิน + ทางเดินระหว่างแถวทั้ง 5) */
-const gNodes=[],gEdges=[],addN=(tag,aPos,sPos)=>{const wp=toWorld(aPos,sPos);gNodes.push({id:gNodes.length,tag,a:aPos,s:sPos,x:wp.x,y:wp.y,z:wp.z,adj:[]});return gNodes.length-1},linkN=(i,j)=>{gNodes[i].adj.push(j);gNodes[j].adj.push(i);gEdges.push([i,j])};
-const nGateL=addN("gate_left",-.25,.78),nGateR=addN("gate_right",totalLen+.25,.78);
-const nF0=addN("front",.65,.78),nF1=addN("open1",walkA[0],.78),nF2=addN("open2",walkA[1],.78),nF3=addN("open3",walkA[2],.78);
-linkN(nGateL,nF0);linkN(nF0,nF1);linkN(nF1,nF2);linkN(nF2,nF3);linkN(nF3,nGateR);
-const laneS=[1.71,2.44,3.17,3.90,4.65],gridN=[];
-for(let r2=0;r2<laneS.length;r2++){const rowIds=[];for(let c2=0;c2<walkA.length;c2++){const id=addN("aisle",walkA[c2],laneS[r2]);rowIds.push(id);if(r2===0)linkN([nF1,nF2,nF3][c2],id);else linkN(gridN[r2-1][c2],id);if(c2>0)linkN(rowIds[c2-1],id)}gridN.push(rowIds)}
-areaWalkGraph={nodes:gNodes,edges:gEdges,gates:[nGateL,nGateR],toWorld};
+
+/* ช่องเดินเข้าสู่ด้านใน 3 ช่อง (a ที่เว้นตลอดแนวหน้าตลาด) */
+const openAs=[2.02,4.12,6.08],openHalf=.30;
+const inOpening=a=>openAs.some(oa=>Math.abs(a-oa)<openHalf);
+
+/* แผงด้านหน้า 1 แถวชิดขอบถนนจริง + ยื่นซ้าย 3 ล็อก (จัดสรร 80% นั่งพื้น / 20% โต๊ะ ตามจำนวนที่ผ่านการตรวจจริง) */
+const frontAs=[.34,.80,1.26,2.52,3.02,3.52,4.62,5.12,5.62,6.54,7.04];
+const frontPool=[];
+let rejectedByTree=0,rejectedByPoly=0,rejectedByRoad=0;
+for(let i=0;i<frontAs.length;i++){
+const a=frontAs[i];if(inOpening(a))continue;
+const edgeS=sampleRoadEdgeS(a);
+const sPos=edgeS+.26;
+const wp=toW(a,sPos);
+const st={id:0,u:a/totalLen,s:a,row:"center",side:0,lat:sPos,x:wp.x,z:wp.z,rx:esx,rz:esz,tx:etx,tz:etz,yaw:Math.atan2(esx,esz),isFrontage:!0,forceStruct:"tarp",box:null};
+st.box=makeStallBox(st,"tarp");
+if(!boxInPoly(st.box)){rejectedByPoly++;continue}
+if(hitsRoad(st.box)){rejectedByRoad++;continue}
+if(!clearOfTrees(st.box,treeClearU)){rejectedByTree++;continue}
+if(fitsFootprint(st.box,.012))frontPool.push(st);
+}
+/* จัดสรร 80% นั่งพื้น / 20% โต๊ะ แบบกำหนดแน่นอนตามจำนวนแผงหน้าจริง */
+const targetTables=Math.max(1,Math.round(frontPool.length*(cfg.frontage?.tableRatio||.2)));
+for(let i=0;i<frontPool.length;i++){
+const wantTable=i<targetTables&&(i===1||i===frontPool.length-2||i%4===1);
+if(wantTable){const tb=makeStallBox(frontPool[i],"table");if(fitsFootprint(tb,.012)){frontPool[i].forceStruct="table";frontPool[i].box=tb}}
+}
+let actualTables=frontPool.filter(x=>x.forceStruct==="table").length;
+for(let i=0;i<frontPool.length&&actualTables<targetTables;i++){
+if(frontPool[i].forceStruct==="table")continue;
+const tb=makeStallBox(frontPool[i],"table");
+if(fitsFootprint(tb,.012)){frontPool[i].forceStruct="table";frontPool[i].box=tb;actualTables++}
+}
+
+/* แผงด้านใน 5 แถว (ขนานแนวถนนหน้าตลาด, ลึกเข้าแปลงในโพลีกอน, เว้นช่องเดิน 3 ช่อง + ลำต้นไม้ 1 หน่วย + บ้านลม) */
+const innerRowS=[1.38,2.26,3.14,4.02,4.90];
+const innerAs=[1.92,2.42,2.92,3.42,3.82,4.56,5.06,5.56,6.50,7.00];
+const innerPool=[];
+for(let r=0;r<innerRowS.length;r++){
+const sPos=innerRowS[r];
+const faceIn=r%2===0?1:-1;
+const rx=esx*faceIn,rz=esz*faceIn,yaw=Math.atan2(rx,rz);
+for(let ci=0;ci<innerAs.length;ci++){
+const a=innerAs[ci];
+if(inOpening(a))continue;
+const wp=toW(a,sPos);
+const st={id:0,u:a/totalLen,s:a,row:r%2===0?"left":"right",innerRow:r+1,side:faceIn,lat:sPos,x:wp.x,z:wp.z,rx,rz,tx:etx,tz:etz,yaw,isFrontage:!1,box:null};
+st.box=makeStallBox(st,"tent");
+if(!boxInPoly(st.box)){rejectedByPoly++;continue}
+if(hitsRoad(st.box)){rejectedByRoad++;continue}
+if(!clearOfTrees(st.box,treeClearU)){rejectedByTree++;continue}
+if(fitsFootprint(st.box,.012))innerPool.push(st);
+}
+}
+
+const minStalls=Array.isArray(cfg.stallRange)?cfg.stallRange[0]:30;
+const maxStalls=Array.isArray(cfg.stallRange)?cfg.stallRange[1]:60;
+const allUsable=[...frontPool,...innerPool];
+totalUsableSlots=allUsable.length;
+if(totalUsableSlots<minStalls)return blocked("BLOCKED_KLONGTHOM_CAPACITY");
+normalTarget=Math.min(totalUsableSlots,Math.max(minStalls,Math.min(maxStalls,slotBudget)));
+selectedStalls=[];
+for(const st of frontPool){if(selectedStalls.length>=normalTarget)break;if(fitsFootprint(st.box,.012)){occupied.push(st.box);selectedStalls.push(st)}}
+const shInner=shuffle(rngLayout,innerPool);
+for(const st of shInner){if(selectedStalls.length>=normalTarget)break;if(fitsFootprint(st.box,.012)){occupied.push(st.box);selectedStalls.push(st)}}
+if(selectedStalls.length<minStalls)return blocked("BLOCKED_KLONGTHOM_CAPACITY");
+for(let i=0;i<selectedStalls.length;i++)selectedStalls[i].id=i;
+candidates=allUsable;
+
+/* สร้างกราฟทางเดินเชื่อมถึงกันหลังทราบตำแหน่งร้านค้า บ้านลม และลำต้นไม้จริง พร้อมตรวจเส้นทางตลอดแนว */
+const pedRad=.14;
+const ptWalkClear=(x,z)=>{
+if(groundY(x,z)<=waterLvl+.14)return!1;
+for(const tr of treeTrunks)if(Math.hypot(x-tr.x,z-tr.z)<tr.r+pedRad+.06)return!1;
+for(const ob of occupied){if(distBoxToPt(ob,x,z)<pedRad+.03)return!1}
+return!0;
+};
+const segWalkClear=(ax,az,bx,bz)=>{
+const d=Math.hypot(bx-ax,bz-az),steps=Math.max(2,Math.ceil(d/.16));
+for(let i=1;i<steps;i++){const t=i/steps;if(!ptWalkClear(ax+(bx-ax)*t,az+(bz-az)*t))return!1}
+return!0;
+};
+const gNodes=[];
+const addN=(a,s,tag)=>{
+const w=toW(a,s);
+let wx=w.x,wz=w.z;
+if(!ptWalkClear(wx,wz)){
+const offs=[[0,.18],[0,-.18],[.18,0],[-.18,0],[.22,.22],[-.22,.22],[.22,-.22],[-.22,-.22]];
+let fixed=!1;
+for(const [da,ds] of offs){const w2=toW(a+da,s+ds);if(ptWalkClear(w2.x,w2.z)){wx=w2.x;wz=w2.z;fixed=!0;break}}
+if(!fixed&&tag!=="gate_left"&&tag!=="gate_right")return-1;
+}
+const id=gNodes.length;gNodes.push({id,x:wx,z:wz,a,s,tag,adj:[]});return id;
+};
+const linkN=(i,j)=>{
+if(i<0||j<0||i===j)return!1;
+const a=gNodes[i],b=gNodes[j];
+if(a.adj.includes(j))return!0;
+if(segWalkClear(a.x,a.z,b.x,b.z)){a.adj.push(j);b.adj.push(i);return!0}
+/* หาจุดอ้อมท้องถิ่นเมื่อมีลำต้นไม้หรือแผงขวางแนวตรง */
+const mx=(a.x+b.x)*.5,mz=(a.z+b.z)*.5,dx=b.x-a.x,dz=b.z-a.z,dl=Math.hypot(dx,dz)||1,px=-dz/dl,pz=dx/dl;
+for(const off of [.34,-.34,.58,-.58]){
+const dx2=mx+px*off,dz2=mz+pz*off;
+if(ptWalkClear(dx2,dz2)&&segWalkClear(a.x,a.z,dx2,dz2)&&segWalkClear(dx2,dz2,b.x,b.z)){
+const mid=gNodes.length;const lc=toLocal(dx2,dz2);gNodes.push({id:mid,x:dx2,z:dz2,a:lc.a,s:lc.s,tag:"detour",adj:[i,j]});
+a.adj.push(mid);b.adj.push(mid);return!0;
+}
+}
+return!1;
+};
+/* ประตูถนนซ้าย-ขวาบนแนวถนนหน้าตลาดจริงเท่านั้น */
+const gLeft=addN(.08,.86,"gate_left"),gRight=addN(totalLen-.08,.86,"gate_right");
+const fStripAs=[.80,1.50,2.02,2.95,4.12,5.10,6.08,6.75];
+const fStripIds=fStripAs.map(a=>addN(a,.86,"front"));
+linkN(gLeft,fStripIds[0]);
+for(let i=0;i<fStripIds.length-1;i++)linkN(fStripIds[i],fStripIds[i+1]);
+linkN(fStripIds[fStripIds.length-1],gRight);
+/* ตรอกตามแนว 5 แถวด้านใน + ช่องเดิน 3 ช่องเชื่อมถึงกันทั้งหมด */
+const laneS=[1.82,2.70,3.58,4.46,5.38];
+const openFrontIdx=[2,4,6];
+const gridIds=[];
+for(let li=0;li<laneS.length;li++){
+const row=[];
+for(let oi=0;oi<openAs.length;oi++)row.push(addN(openAs[oi],laneS[li],"aisle"));
+gridIds.push(row);
+for(let oi=0;oi<row.length-1;oi++)linkN(row[oi],row[oi+1]);
+}
+for(let oi=0;oi<openAs.length;oi++){
+linkN(fStripIds[openFrontIdx[oi]],gridIds[0][oi]);
+for(let li=0;li<laneS.length-1;li++)linkN(gridIds[li][oi],gridIds[li+1][oi]);
+}
+/* เชื่อมทางเข้าบ้านลมเข้ากับโหนดที่ใกล้ที่สุดในกราฟ */
+const bpEntLc=toLocal(ballPit.entryBox.x,ballPit.entryBox.z);
+const bpNode=addN(bpEntLc.a,bpEntLc.s,"ballpit");
+if(bpNode>=0){
+const near=gNodes.filter(n=>n.id!==bpNode&&n.tag!=="gate_left"&&n.tag!=="gate_right").sort((u,v)=>Math.hypot(u.x-gNodes[bpNode].x,u.z-gNodes[bpNode].z)-Math.hypot(v.x-gNodes[bpNode].x,v.z-gNodes[bpNode].z));
+for(let k=0;k<Math.min(4,near.length);k++)if(linkN(bpNode,near[k].id))break;
+}
+/* ตรวจการเชื่อมต่อจากประตูทั้งสองฝั่งแบบ BFS */
+const bfs=src=>{const v=new Set([src]),q=[src];while(q.length){const u=q.shift();for(const w of gNodes[u].adj)if(!v.has(w)){v.add(w);q.push(w)}}return v};
+const reachL=bfs(gLeft),reachR=bfs(gRight);
+areaWalkGraph={nodes:gNodes,gates:[gLeft,gRight],connectedFromBoth:reachL.has(gRight)&&reachR.has(gLeft),reachableCount:reachL.size,treeTrunks,minTreeClearance:+Math.min(...selectedStalls.map(s=>minTreeClearanceOf(s.box)),minTreeClearanceOf(ballPit.box)).toFixed(3),rejected:{tree:rejectedByTree,poly:rejectedByPoly,road:rejectedByRoad}};
+if(!areaWalkGraph.connectedFromBoth)return blocked("BLOCKED_KLONGTHOM_GRAPH");
 }else{
 const rawRoad=Array.isArray(p.marketRoad)&&p.marketRoad.length>=2?p.marketRoad:null;
 if(!rawRoad||!latLngToXZ)return null;
@@ -707,7 +907,7 @@ structRemain.cart=Math.max(0,structRemain.cart-iceCreamStalls.length);
 /* จัดลำดับแผงให้วางแถวริมซ้าย-ขวา (เน้นเต็นท์นำสายตา) ก่อนแถวกลาง */
 selectedStalls.sort((a,b)=>(a.row==="center"?1:0)-(b.row==="center"?1:0)||a.u-b.u);
 const tryFitStructOn=(st,structs,ignoreBox)=>{
-const baseStructs=st.forceStruct?[st.forceStruct,...structs.filter(x=>x!==st.forceStruct)]:structs.slice();
+const baseStructs=st.isFrontage?[st.forceStruct||"tarp",st.forceStruct==="table"?"tarp":"table"]:(st.forceStruct?[st.forceStruct,...structs.filter(x=>x!==st.forceStruct)]:structs.slice());
 const ordered=st.forceStruct?baseStructs:baseStructs.sort((a,b)=>{
 if(st.row==="center"&&structRemain.tarp>0&&(a==="tarp"||b==="tarp"))return a==="tarp"?-1:1;
 const ra=structRemain[a]||0,rb=structRemain[b]||0;
