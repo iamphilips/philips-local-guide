@@ -813,7 +813,7 @@ const sit=ow.kind==="vendor"?(ow.seated?1:0):(ow.sit||0);
 const climbing=ow.kind==="child"&&ow.state==="climb";
 const handR=climbing?.52+.4*Math.sin(ow.gait):Math.max(ag.arm||0,reach);
 const handL=climbing?.52-.4*Math.sin(ow.gait):selling?.075+offer:0;
-const farVendor=ow.kind==="vendor"&&tier>=1; pool.put(tier,tmpMat,0xffffff,farVendor?0:stride,sit,farVendor?a*(tier===1?.45:.22):a,farVendor?0:handR,farVendor?0:handL,farVendor?0:ag.item||0);
+const far=tier>=1; pool.put(tier,tmpMat,0xffffff,tier===2||far&&ow.kind==="vendor"?0:stride,sit,far?a*(tier===1?.45:.22):a,far?0:handR,far?0:handL,far?0:ag.item||0);
 }
 pool.end();
 }
