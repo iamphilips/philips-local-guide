@@ -240,7 +240,8 @@ const inputs=p.marketSurface?.();
 const surface=inputs&&marketSurface(THREE,inputs.road,inputs.land,inputs.ports,fullPts,pStart,pEnd,inputs.water,inputs.piers);
 if(!surface?.mouth)return blocked("BLOCKED_PIER_ANCHOR");
 const groundY=surface.height;
-const xform=(ox,oy,oz,cs,sn,lx,ly,lz)=>[ox+lx*cs+lz*sn,oy+ly,oz-lx*sn+lz*cs];
+let stretch=1;
+const xform=(ox,oy,oz,cs,sn,lx,ly,lz)=>[ox+lx*cs+lz*sn*stretch,oy+ly,oz-lx*sn+lz*cs*stretch];
 
 /* แยกสตรีมตัวสุ่ม 4 สายอิสระจาก Seed เดียวต่อการโหลดหน้า (ผัง / สินค้า / สี / พฤติกรรม) */
 const baseSeed=getSessionSeed(p.testSeed);
@@ -253,10 +254,12 @@ const rngBehav=makeRng(seed,0x7f4a7c15),rngGroup=makeRng(seed,0x053b28a1);
 const pick=(rng,arr)=>arr[Math.floor(rng()*arr.length)%arr.length];
 
 /* 1. วางผัง 3 แถวหนาแน่นสมดุลซ้าย-กลาง-ขวา และตรวจฟุตปรินต์จริงแบบ OBB-SAT */
-const forcedBudget=Number.isFinite(p.testSlotBudget)?Math.max(30,Math.min(50,Math.round(p.testSlotBudget))):null;
-const slotBudget=forcedBudget??(30+Math.floor(rngLayout()*21));
+const [minShops,maxShops]=cfg.stallRange||[30,50];
+const slotBudget=Number.isFinite(p.testSlotBudget)?Math.max(minShops,Math.min(maxShops,Math.round(p.testSlotBudget))):minShops+Math.floor(rngLayout()*(maxShops-minShops+1));
 const edgeOff=.62*rwScale;
-const nSteps=Math.max(19,Math.floor((totalLen-.36)/.4524));
+// ปรับความยาวแผงตามจำนวนจริง เผื่อช่องเดิน ทางแยก และบ้านลม โดยไม่บีบเลนผู้ฅน
+const nSteps=Math.max(19,Math.floor((totalLen-.36)/.4524),Math.ceil((slotBudget+20)/2.8));
+const depth=Math.min(1,(totalLen-.36)/nSteps/.49);
 const candidates=[];
 const rngPassage=makeRng(seed,0x4171a3cb),aisles=new Set;
 // จุดว่างกลางแถวเป็นตัวเลือก ตรวจช่องที่เดินได้จริงอีกครั้งเมื่อรู้ชนิดร้าน
@@ -269,16 +272,16 @@ const yaw=Math.atan2(tg.x,tg.z);
 const rx=tg.z,rz=-tg.x;
 for(const side of[-1,1]){
 const sx=pt.x+rx*(side*edgeOff),sz=pt.z+rz*(side*edgeOff);
-candidates.push({id:candidates.length,row:side<0?"left":"right",side,idx:i,u,s:u*totalLen,lat:side*edgeOff,x:sx,y:groundY(sx,sz),z:sz,yaw,rx,rz,tx:tg.x,tz:tg.z,hw:.21,hl:.21,used:!1});
+candidates.push({id:candidates.length,row:side<0?"left":"right",side,idx:i,u,s:u*totalLen,lat:side*edgeOff,x:sx,y:groundY(sx,sz),z:sz,yaw,rx,rz,tx:tg.x,tz:tg.z,hw:.21,hl:.21*depth,used:!1});
 }
 /* เว้นช่องกลางตามผังของรอบนี้ */
 if(i>=2&&i<=nSteps-2&&!aisles.has(i)){
-candidates.push({id:candidates.length,row:"center",side:i%2?1:-1,idx:i,u,s:u*totalLen,lat:0,x:pt.x,y:groundY(pt.x,pt.z),z:pt.z,yaw,rx,rz,tx:tg.x,tz:tg.z,hw:.20,hl:.20,used:!1});
+candidates.push({id:candidates.length,row:"center",side:i%2?1:-1,idx:i,u,s:u*totalLen,lat:0,x:pt.x,y:groundY(pt.x,pt.z),z:pt.z,yaw,rx,rz,tx:tg.x,tz:tg.z,hw:.20,hl:.20*depth,used:!1});
 }
 }
 
 /* ช่องขึ้นโป๊ะ 2 ล็อก คำนวณจากรอยต่อจริงในแกนท่า ไม่ยึดพิกเซลหรือทิศกล้อง */
-const pitch=(totalLen-.36)/nSteps;
+const pitch=Math.max(.462,(totalLen-.36)/nSteps);
 const project=q=>{
  let err=Infinity,s=0;
  for(let i=1;i<fullPts.length;i++){
@@ -305,21 +308,38 @@ const shift=(c,s)=>{
  c.s=s;c.u=s/totalLen;c.rx=tg.z;c.rz=-tg.x;c.tx=tg.x;c.tz=tg.z;c.yaw=Math.atan2(tg.x,tg.z);
  c.x=pt.x+c.rx*c.lat;c.z=pt.z+c.rz*c.lat;c.y=groundY(c.x,c.z);
 };
-for(const c of ordered.slice(2)){
- const sign=Math.sign(c.s-mid),start=c.s;
- // เผื่อชายร่มและด้ามรถเข็นก่อนกำหนดสินค้า เลื่อนเฉพาะเพื่อนบ้านที่ทับช่อง
- const clear=()=>obbSeparated({...c,hw:.31,hl:.23},opening,.008);
- for(let j=1;!clear()&&j<=64;j++){
-  const pos=start+sign*j*pitch/128;
-  if(pos<0||pos>totalLen)break;
-  shift(c,pos);
+// เว้นสองล็อกเดิมแม้แผงจะถี่ขึ้น กระจายร้านที่เหลือทั้งสองด้าน
+function spread(row,at,half){
+ for(const dir of [-1,1]){
+  const list=row.filter(c=>!c.reserved&&(c.s-at)*dir>=0).sort((a,b)=>dir*(a.s-b.s));
+  const first=at+dir*(half+.245*depth+.02),last=dir<0?.18*depth:totalLen-.18*depth;
+  for(let j=0;j<list.length;j++)shift(list[j],list.length===1?first:first+(last-first)*j/(list.length-1));
  }
- if(!clear())return blocked("BLOCKED_TWO_SLOT_CLEARANCE");
 }
-
+spread(bankPlaces,mid,pitch);
+const gaps=[gap];
+if(cfg.junction){
+ const line=p.marketLine?.(cfg.junction)||[];
+ // ปลายซอยที่ใกล้แนวตลาด วัดจากแกนเมชถนนจริง ใช้จุดต่อเดิมเมื่อยังไม่มีแนวซอย
+ const ends=line.length?[line[0],line[line.length-1]]:[cfg.junctionPoint];
+ let at=0,dist=Infinity;
+ for(const q of ends){
+  const a=project(q),v=sampleRoadS(a),d=Math.hypot(q.x-v.x,q.z-v.z);
+  if(d<dist){at=a;dist=d}
+ }
+ if(at>pitch&&at<totalLen-pitch){
+  const v=sampleRoadS(at),t=tangentRoadS(at),lat=-bank*edgeOff;
+  const cut={x:v.x+t.z*lat,z:v.z-t.x*lat,rx:t.z,rz:-t.x,tx:t.x,tz:t.z,hw:.32,hl:pitch};
+  const row=candidates.filter(c=>c.row!=="center"&&c.side===-bank);
+  const reserved=row.slice().sort((a,b)=>Math.abs(a.s-at)-Math.abs(b.s-at)).slice(0,2);
+  for(const c of reserved)c.reserved=true;
+  spread(row,at,pitch);
+  gaps.push({lo:at-pitch,hi:at+pitch,width:2*pitch,bank:-bank,opening:cut,reserved:reserved.map(c=>c.idx)});
+ }
+}
 const occupied=[];
 const fitsFootprint=(box,pad=.008,ignore=null)=>{
-if(!obbSeparated(opening,box,Math.max(.008,pad)))return false;
+if(gaps.some(g=>!obbSeparated(g.opening,box,Math.max(.008,pad))))return false;
 if(!(box.hw>0&&box.hl>0&&Number.isFinite(box.x+box.z+box.hw+box.hl)))return!1;
 for(let i=0;i<occupied.length;i++){
 if(occupied[i]===ignore)continue;
@@ -328,7 +348,7 @@ if(!obbSeparated(box,occupied[i],pad))return!1;
 return!0;
 };
 const makeStallBox=(st,struct)=>{
-const b=structBounds(struct,st.row,-st.side);
+const b=structBounds(struct,st.row,-st.side);b.cz*=depth;b.hl*=depth;b.physHl*=depth;
 const cs=Math.cos(st.yaw),sn=Math.sin(st.yaw);
 const wp=xform(st.x,st.y,st.z,cs,sn,b.cx,0,b.cz);
 return{x:wp[0],z:wp[2],hw:b.hw,hl:b.hl,physHw:b.physHw,physHl:b.physHl,rx:st.rx,rz:st.rz,tx:st.tx,tz:st.tz,u:st.u,s:st.s,lat:st.lat,tag:"stall",stall:st};
@@ -348,7 +368,8 @@ if(!Number.isFinite(surface.water)){
 playgroundOmittedReason="corridor_too_narrow_for_1.9x";
 }else{
 for(const endIdx of tryEnds){
-const uBp=endIdx===0?(BP_OUTER+.18)/totalLen:1-(BP_OUTER+.18)/totalLen;
+for(const inset of [.18,.38,.58,.78,1.18]){
+const uBp=endIdx===0?(BP_OUTER+inset)/totalLen:1-(BP_OUTER+inset)/totalLen;
 const pt=sampleAt(uBp,new THREE.Vector3);
 const tg=tangentAt(uBp,new THREE.Vector3);
 const roadYaw=Math.atan2(tg.x,tg.z);
@@ -383,6 +404,8 @@ ballPit.displacedSlots=bpDisplacedSlots;
 break;
 }
 }
+if(ballPit)break;
+}
 if(!ballPit)playgroundOmittedReason="no_valid_end_clearance";
 }
 }
@@ -395,7 +418,7 @@ const leftPool=candidates.filter(c=>c.row==="left"&&!c.reserved&&!c.used);
 const rightPool=candidates.filter(c=>c.row==="right"&&!c.reserved&&!c.used);
 const centerPool=candidates.filter(c=>c.row==="center"&&!c.reserved&&!c.used);
 const totalUsableSlots=leftPool.length+rightPool.length+centerPool.length;
-const normalTarget=Math.min(totalUsableSlots,Math.max(24,slotBudget-(ballPit?4:0)));
+const normalTarget=Math.min(totalUsableSlots,slotBudget);
 let remainingSlots=normalTarget;
 const selectedStalls=[];
 const trySelect=c=>{
@@ -467,7 +490,7 @@ if(trySelect(cand)){if(cand.row==="left")lCount++;else if(cand.row==="right")rCo
 
 /* 2. จัดกลุ่มสินค้า 7 หมวด 21 ชนิดพร้อมตรวจฟุตปรินต์จริงก่อนยืนยันทุกแผง (ไม่บังคับซ้อนทับ) */
 const CATALOG=[
-{group:"food",product:"grilled",weight:1.4,structs:["tent","cart","table"]},
+{group:"food",product:"grilled",weight:2.3,structs:["tent","cart","table"]},
 {group:"food",product:"bagged_curry",weight:1.2,structs:["tent","table","umbrella"]},
 {group:"food",product:"fried",weight:1.1,structs:["tent","cart","umbrella"]},
 {group:"food",product:"noodles",weight:1.0,structs:["tent","cart"]},
@@ -633,7 +656,11 @@ relocated=!0;
 break;
 }
 }
-if(!relocated)dropStall(st);
+if(!relocated){
+ const alt=tryFitStructOn(st,["table","tent"],st.box);
+ if(alt){commitStallBox(st,alt.box);st.group="food";st.struct=alt.struct;st.product="grilled";groupCounts.food++}
+ else dropStall(st);
+}
 }
 /* คัดเฉพาะร้านค้าที่ผ่านการตรวจฟุตปรินต์จริงทั้งหมดแล้วคำนวณยอดจริงใหม่ทั้งหมด */
 const finalStalls=selectedStalls.filter(s=>!s.dropped&&s.product&&s.struct);
@@ -647,6 +674,14 @@ if(!finalStalls.some(st=>st.struct==="tarp")){
   if(!fitsFootprint(box,.006,st.box))continue;
   commitStallBox(st,box);st.struct="tarp";st.group="local_produce";st.product="tarp_veg";break;
  }
+}
+// จัดเตาจริงในโซนอาหารก่อนส่งตำแหน่งให้ระบบควัน
+const hot=finalStalls.filter(st=>st.group==="food"&&["tent","cart","table"].includes(st.struct))
+ .sort((a,b)=>Math.abs(a.u-zoneCenters.food)-Math.abs(b.u-zoneCenters.food));
+let fires=hot.filter(st=>st.product==="grilled").length;
+for(const st of hot){
+ if(fires>=Math.ceil(finalStalls.length*.08))break;
+ if(st.product!=="grilled"){st.product="grilled";fires++}
 }
 const finalIce=finalStalls.filter(s=>s.product==="ice_cream");
 const finalGroups={food:0,local_produce:0,snacks:0,drinks:0,clothing:0,community:0,toys:0};
@@ -698,7 +733,9 @@ P.push(vTmp.x,vTmp.y,vTmp.z);
 C.push(tmpCol.r,tmpCol.g,tmpCol.b);
 }
 };
-let missingSupport=false;
+const rngTone=makeRng(seed,0xb02177);
+const tones=[[0xffe6c2,[1,.86,.69]],[0xfff4de,[1,.94,.84]],[0xf3f7ff,[.88,.94,1]]];
+let tone,missingSupport=false;
 const pushLocal=(geo,ox,oy,oz,cs,sn,yaw,lx,ly,lz,sx,sy,sz,hex,rx=0,rz=0,P=solidPos,C=solidCol)=>{
 const pt=xform(ox,oy,oz,cs,sn,lx,ly,lz);
 const bottom=ly-.5*sy;
@@ -706,9 +743,13 @@ if(Math.abs(bottom)<1e-6&&rx===0&&rz===0&&(geo===unitBox||geo===unitCyl)){
  const y=groundY(pt[0],pt[2]);
  if(Number.isFinite(y)){const dy=oy-y;pt[1]-=.5*dy;sy+=dy;}else missingSupport=true;
 }
-if(hex===WARM_BULB||hex===LANTERN_GLOW)lamp.set(...pt);
+if(hex===WARM_BULB||hex===LANTERN_GLOW){lamp.set(...pt);hex=tone[0]}
 const before=P.length;
 pushGeo(geo,pt[0],pt[1],pt[2],sx,sy,sz,hex,yaw,rx,rz,P,C);
+if(stretch!==1)for(let j=before;j<P.length;j+=3){
+ const dz=((P[j]-pt[0])*sn+(P[j+2]-pt[2])*cs)*(stretch-1);
+ P[j]+=sn*dz;P[j+2]+=cs*dz;
+}
 if(geo===unitBox&&ly===.008&&sy===.012)for(let j=before;j<P.length;j+=3)P[j+1]+=groundY(P[j],P[j+2])-oy;
 };
 const SOLID_TENTS=[0x2359a8,0xd6342a,0x2d8a4e,0xeab518,0xe8ecfa,0xd93878,0x388e8e,0xea6a24,0x3b82b6];
@@ -738,9 +779,11 @@ pushLocal(unitIco,ox,oy,oz,cs,sn,yaw,tx+(k%2)*.03,ty+.025*sc,k*.16*td,.048*sc,.0
 pushLocal(unitCone,ox,oy,oz,cs,sn,yaw,tx+(k%2)*.03,ty+.052*sc,k*.16*td,.018,.024,.018,0xfef3c7);
 }
 }else if(pr==="fried"){
+const steam=xform(ox,oy,oz,cs,sn,tx,ty+0.049,-0.15*td);grillPts.push({x:steam[0],y:steam[1],z:steam[2]});
 pushLocal(unitCyl,ox,oy,oz,cs,sn,yaw,tx,ty+.024,-.15*td,.12,.038,.12,0x3f3f46);
 for(let k=0;k<4;k++)pushLocal(unitIco,ox,oy,oz,cs,sn,yaw,tx+((k%2)-.5)*.06,ty+.026,.05*td+k*.045,.042,.028,.042,pick(rngColor,[0xd97706,0xf59e0b,0xb45309]));
 }else if(pr==="noodles"){
+const steam=xform(ox,oy,oz,cs,sn,tx,ty+0.086,-0.18*td);grillPts.push({x:steam[0],y:steam[1],z:steam[2]});
 pushLocal(unitCyl,ox,oy,oz,cs,sn,yaw,tx,ty+.045,-.18*td,.10,.075,.10,0xd4d4d8);
 for(let k=0;k<3;k++)pushLocal(unitCyl,ox,oy,oz,cs,sn,yaw,tx,ty+.022,.02*td+k*.09*td,.068,.028,.068,0xf8fafc);
 }else if(pr==="tarp_veg"){
@@ -767,8 +810,14 @@ for(let e=-1;e<=1;e++)pushLocal(unitIco,ox,oy,oz,cs,sn,yaw,tx+e*.045,ty+.034,k*.
 const cols=[0x4ade80,0xfde047,0xfb7185,0xfef3c7,0xc084fc];
 for(let k=-2;k<=2;k++)pushLocal(unitBox,ox,oy,oz,cs,sn,yaw,tx,ty+.018,k*.16*td,.58*tw,.022,.11*td,pick(rngColor,cols));
 }else if(pr==="popcorn"){
-pushLocal(unitBox,ox,oy,oz,cs,sn,yaw,tx,ty+.065,0,.48*tw,.11,.46*td,0xfef08a);
-pushLocal(unitBox,ox,oy,oz,cs,sn,yaw,tx,ty+.125,0,.52*tw,.018,.50*td,0xdc2626);
+// ถาดข้าวโพดคั่ว ถ้วยลาย และหลังคาตู้โปร่ง
+pushLocal(unitBox,ox,oy,oz,cs,sn,yaw,tx,ty+.016,0,.65*tw,.022,.62*td,0xfaf1d7);
+for(const a of [-1,1])for(const b of [-1,1])pushLocal(unitBox,ox,oy,oz,cs,sn,yaw,tx+a*.28*tw,ty+.077,b*.27*td,.009,.13,.009,0xb45309);
+for(const k of [-1,0,1]){
+ pushLocal(unitCyl,ox,oy,oz,cs,sn,yaw,tx,ty+.05,k*.18*td,.055,.05,.055,k?0xe84435:0xfff7e2);
+ pushLocal(unitIco,ox,oy,oz,cs,sn,yaw,tx,ty+.081,k*.18*td,.067,.05,.066,k?0xffdf74:0xffeda2);
+}
+for(let j=-2;j<=2;j++)pushLocal(unitBox,ox,oy,oz,cs,sn,yaw,tx,ty+.145,j*.136*td,.72*tw,.014,.136*td,j%2?0xfff7e2:0xd84032);
 }else if(pr==="roti"){
 pushLocal(unitCyl,ox,oy,oz,cs,sn,yaw,tx,ty+.020,-.12*td,.13,.024,.13,0x27272a);
 pushLocal(unitCyl,ox,oy,oz,cs,sn,yaw,tx,ty+.034,-.12*td,.085,.008,.085,0xfde047);
@@ -809,13 +858,15 @@ for(let k=-1;k<=1;k++)pushLocal(unitBox,ox,oy,oz,cs,sn,yaw,tx,ty+.028,k*.26*td,.
 }
 };
 /* สร้างโครงสร้างร้านค้า 6 แบบ พร้อมโคมไฟ/หลอดไฟที่ยึดติดกับโครงสร้างจริง */
+stretch=depth;
 for(const st of finalStalls){
+tone=pick(rngTone,tones);
 const offsets=[-.21,-.12,0,.12,.21];
 let support=-Infinity;
-for(const i of offsets)for(const j of offsets)support=Math.max(support,groundY(st.x+st.rx*i+st.tx*j,st.z+st.rz*i+st.tz*j));
+for(const i of offsets)for(const j of offsets)support=Math.max(support,groundY(st.x+st.rx*i+st.tx*j*depth,st.z+st.rz*i+st.tz*j*depth));
 if(!Number.isFinite(support))return blocked("BLOCKED_SUPPORT");
 if(st.struct==="cart"){
- const a=groundY(st.x-.11*st.tx,st.z-.11*st.tz),b=groundY(st.x+.11*st.tx,st.z+.11*st.tz);
+ const a=groundY(st.x-.11*depth*st.tx,st.z-.11*depth*st.tz),b=groundY(st.x+.11*depth*st.tx,st.z+.11*depth*st.tz);
  st.y=Math.max(a,b,support-.08);
 }else if(st.struct!=="tarp")st.y=support;
 const ox=st.x,oy=st.y,oz=st.z,yaw=st.yaw,cs=Math.cos(yaw),sn=Math.sin(yaw);
@@ -914,11 +965,12 @@ for(const sx of[-1,1])for(const sz of[-1,1])pushLocal(unitBox,ox,seatBase,oz,cs,
 pushLocal(unitCyl,ox,oy,oz,cs,sn,yaw,faceDir*.14,.020,.16,.024,.014,.024,0x334155);
 pushLocal(unitCyl,ox,oy,oz,cs,sn,yaw,faceDir*.14,.042,.16,.026,.032,.026,LANTERN_GLOW,0,0,bulbPos,bulbCol);
 }else if(st.struct==="cart"){
-const bodyCol=pick(rngColor,[0xdc2626,0x2563eb,0xf59e0b,0x16a34a,0xe8ecfa]);
+const bodyCol=pick(rngColor,[0x14a39a,0x2563eb,0xf59e0b,0x16a34a,0xe8ecfa]);
 pushLocal(unitBox,ox,oy,oz,cs,sn,yaw,0,.15,0,.22,.12,.36,bodyCol);
 pushLocal(unitBox,ox,oy,oz,cs,sn,yaw,0,.15,0,.22,.12,.36,bodyCol,0,0,coarsePos,coarseCol);
+for(const side of [-1,1])pushLocal(unitBox,ox,oy,oz,cs,sn,yaw,side*.111,.17,0,.005,.023,.35,0xfff7df);
 for(const sz of[-.11,.11]){
-const wy=groundY(ox+sz*sn,oz+sz*cs),r=.055;
+const wy=groundY(ox+sz*sn*depth,oz+sz*cs*depth),r=.055;
 const support=oy+.10-wy-r;
 if(support>0)pushLocal(unitBox,ox,wy,oz,cs,sn,yaw,0,r+support*.5,sz,.022,support,.024,0x475569);
 pushLocal(unitCyl,ox,wy,oz,cs,sn,yaw,0,r,sz,r*2,.028,r*2,0x18181b,0,.5*Math.PI);
@@ -946,7 +998,7 @@ pushLocal(unitIco,ox,oy,oz,cs,sn,yaw,faceDir*.065,.345,0,.028,.030,.028,WARM_BUL
 }
 const vp=xform(ox,oy,oz,cs,sn,vendorLocalX,0,vendorLocalZ);
 const footY=groundY(vp[0],vp[2]),seatTopWorld=vendorSeated?footY+.077:null;
-marketFixtures.push({id:st.stallId+"_lamp",x:lamp.x,y:lamp.y,z:lamp.z,r:.25,alpha:.62,tint:[1,.93,.80]});
+marketFixtures.push({id:st.stallId+"_lamp",x:lamp.x,y:lamp.y,z:lamp.z,r:.25,alpha:.62,tint:tone[1]});
 vendorSpots.push({x:vp[0],y:footY,seatTopWorld,z:vp[2],yaw:yaw+(faceDir>0?.5*Math.PI:-.5*Math.PI),isBBQ:st.product==="grilled",seated:vendorSeated,stall:st});
 const sp=xform(ox,oy,oz,cs,sn,faceDir*(hw+.17),0,0);
 shopSpots.push({x:sp[0],z:sp[2],faceYaw:yaw+(faceDir>0?-.5*Math.PI:.5*Math.PI)});
@@ -954,6 +1006,7 @@ shopSpots.push({x:sp[0],z:sp[2],faceYaw:yaw+(faceDir>0?-.5*Math.PI:.5*Math.PI)})
 /* ลบโคมไฟถนนสาธารณะที่ระบบตลาดสร้างขึ้นออกทั้งหมด คงไว้เฉพาะไฟร้านค้าและสปอร์ตไลท์บ้านลมเสาเดียว */
 
 let bpData=null,spot=null;
+stretch=1;
 const coarseHouseStart=coarsePos.length;
 if(ballPit){
 const bx=ballPit.x,by=ballPit.y,bz=ballPit.z,yaw=ballPit.yaw,cs=Math.cos(yaw),sn=Math.sin(yaw);
@@ -981,7 +1034,24 @@ for(let i=0;i<nFloor;i++){
  for(const [x,z,dx,dz] of [[0,i,0,1],[i,nFloor,1,0],[nFloor,nFloor-i,0,-1],[nFloor-i,0,-1,0]])
   panel(pad(x,z,0),pad(x+dx,z+dz,0),pad(x+dx,z+dz,floorT),pad(x,z,floorT),pal.w0);
 }
-pushLocal(unitBox,bx,by,bz,cs,sn,yaw,0,.5*wallH,0,S,wallH,S,pal.w0,0,0,coarsePos,coarseCol);
+// ระยะไกลใช้เส้นรอบฐานมนจากพื้นจริงและหน้าตัดคลื่นลดรูปในแบตช์เดิม
+const rim=[];
+for(const i of [0,1,11])rim.push([0,i]);
+for(const i of [0,1,11])rim.push([i,12]);
+for(const i of [12,11,1])rim.push([12,i]);
+for(const i of [12,11,1])rim.push([i,0]);
+for(let i=0;i<rim.length;i++){
+ const a=rim[i],b=rim[(i+1)%rim.length],u=pad(...a,floorT),v=pad(...b,floorT);
+ tri(...pad(6,6,floorT),...u,...v,pal.floor,coarsePos,coarseCol);
+ tri(...pad(...a,0),...pad(...b,0),...v,pal.w0,coarsePos,coarseCol);
+ tri(...pad(...a,0),...v,...u,pal.w0,coarsePos,coarseCol);
+}
+for(const sign of [-1,1]){
+ const z=sign*(hS-cr),x=cr-hS;
+ pushLocal(unitCyl,bx,by,bz,cs,sn,yaw,0,.14,z,.22,S-2*cr,.22,sign>0?pal.w1:pal.w2,0,Math.PI/2,coarsePos,coarseCol);
+ pushLocal(unitCyl,bx,by,bz,cs,sn,yaw,x,towerH/2,z,2*cr,towerH,2*cr,pal.tower,0,0,coarsePos,coarseCol);
+ pushLocal(isSpace?unitIco:unitCone,bx,by,bz,cs,sn,yaw,x,towerH+(isSpace?.035:.17),z,.32,.35,.32,pal.cap,0,0,coarsePos,coarseCol);
+}
 /* ท่อผนังเป่าลมโค้งพอง 2 ชั้นพร้อมแถบรอยตะเข็บ */
 for(const layer of[0,1]){
 const ly=floorT*.55+layer*(wallH*.46),rTube=wallT*(layer===0?.62:.54);
@@ -1005,7 +1075,7 @@ for(const sign of[-1,1]){
 }
 /* กวาดหน้าตัดกลมต่อเนื่องตามแนวคลื่น ปลายจมในมุมทั้งสอง เว้นทางเข้าตรงกลาง */
 const bands=isSpace?[pal.w2,pal.w0,pal.w1,pal.cap,pal.w1,pal.w0,pal.w2]:[pal.w0,0xf97316,pal.w1,pal.w3,pal.w2,0x7852db,0xf472b6];
-let ring;
+let ring,farRing;
 for(let i=0;i<=28;i++){
  const t=i/28,a=Math.PI*t,z=(2*t-1)*(hS-cr);
  const y=.21+.36*Math.sin(a)+.105*Math.sin(5*a);
@@ -1019,6 +1089,13 @@ for(let i=0;i<=28;i++){
   const n=(j+1)%8;
   quad(bx,by,bz,cs,sn,row[j],ring[j],ring[n],row[n],bands[(i-1)>>2],bpWallPos,bpWallCol);
  }
+ if(i%2===0){
+  if(farRing)for(let j=0;j<8;j+=2){
+   const n=(j+2)%8;
+   quad(bx,by,bz,cs,sn,row[j],farRing[j],farRing[n],row[n],bands[(i-1)>>2],coarsePos,coarseCol);
+  }
+  farRing=row;
+ }
  ring=row;
 }
 /* สไลเดอร์กว้าง 85% ด้านซ้าย + ทางปีน 15% ด้านขวา (มองจากทางเข้า) พร้อมขอบข้างโค้งเป่าลม */
@@ -1030,6 +1107,7 @@ pushLocal(unitCyl,bx,by,bz,cs,sn,yaw,backX,deckH,0,.07*sc,slideW,.07*sc,pal.seam
 const slopeDx=frontX-backX,slopeDy=deckH-floorT,slopeLen=Math.hypot(slopeDx,slopeDy);
 const slopeAng=Math.atan2(slopeDy,Math.abs(slopeDx));
 pushLocal(unitBox,bx,by,bz,cs,sn,yaw,.5*(backX+frontX),.5*(deckH+floorT),slideZCenter,slopeLen,.045*sc,slide85,pal.slide,0,-slopeAng,bpWallPos,bpWallCol);
+pushLocal(unitBox,bx,by,bz,cs,sn,yaw,.5*(backX+frontX),.5*(deckH+floorT),slideZCenter,slopeLen,.045*sc,slide85,pal.slide,0,-slopeAng,coarsePos,coarseCol);
 for(const bs of[-1,1])pushLocal(unitCyl,bx,by,bz,cs,sn,yaw,.5*(backX+frontX),.5*(deckH+floorT)+.03*sc,slideZCenter+bs*(.5*slide85),.032*sc,slopeLen,.032*sc,pal.seam,0,.5*Math.PI-slopeAng,bpWallPos,bpWallCol);
 /* เบาะปิดเต็มใต้ขั้น มีบ่ากลมเชื่อมกับลูกตั้งทุกขั้น ใช้ตำแหน่งเดียวกับเท้าเด็ก */
 const climbSteps=[],risers=10,run=slopeDx/risers,rise=slopeDy/risers;
@@ -1048,14 +1126,14 @@ const col=pick(rngColor,ballCols);
 pushLocal(unitIco,bx,by,bz,cs,sn,yaw,lx,floorT+.022+.02*rngColor(),lz,.065,.065,.065,col,0,0,bpBallNearP,bpBallNearC);
 if(k<14)pushLocal(unitIco,bx,by,bz,cs,sn,yaw,lx,floorT+.028,lz,.082,.082,.082,col,0,0,bpBallMidP,bpBallMidC);
 }
-/* เสาเดียวข้างบ้านลมฝั่งถนน ภายในกรอบเดิม หันหน้าโคมเข้าหากึ่งกลาง */
+/* เสาเดียวข้างบ้านลมฝั่งตลิ่ง ภายในกรอบเดิม หันหน้าโคมเข้าหากึ่งกลาง */
 const roadPoint=sampleRoadS(ballPit.s);
-const side=Math.sign((roadPoint.x-bx)*sn+(roadPoint.z-bz)*cs)||1;
-const px=.18*S,pz=side*(hS+.015),poleH=1.08*S;
+const side=-Math.sign((roadPoint.x-bx)*sn+(roadPoint.z-bz)*cs)||-1;
+const px=.29*S,pz=side*(hS+.015),poleH=.58*S;
 const lampYaw=yaw+Math.atan2(-px,-pz);
-const tilt=Math.atan2(poleH-.21*S,Math.hypot(px,pz));
+const tilt=Math.atan2(poleH-.24*S,Math.hypot(px,pz));
 const source=new THREE.Vector3(...xform(bx,by,bz,cs,sn,px,poleH,pz));
-const axis=new THREE.Vector3(bx,by+.21*S,bz).sub(source).normalize();
+const axis=new THREE.Vector3(bx,by+.24*S,bz).sub(source).normalize();
 const lens=source.clone().addScaledVector(axis,.043);
 for(const [P,C] of [[solidPos,solidCol],[coarsePos,coarseCol]]){
  pushLocal(unitCyl,bx,by,bz,cs,sn,yaw,px,poleH/2,pz,.027,poleH,.027,0x344052,0,0,P,C);
@@ -1086,15 +1164,15 @@ const ownedGeos=[],ownedMats=[],ownedHoverables=[],ownedMeshes=new Set;
 const lampGain={value:0};
 function reflected(sh){
  sh.uniforms.marketLamp=lampGain;
- sh.vertexShader="attribute float aLamp; varying float lampWeight;\n"+sh.vertexShader.replace("#include <color_vertex>","#include <color_vertex>\n lampWeight=aLamp;");
- sh.fragmentShader="uniform float marketLamp; varying float lampWeight;\n"+sh.fragmentShader.replace("#include <opaque_fragment>","outgoingLight+=diffuseColor.rgb*marketLamp*lampWeight;\n#include <opaque_fragment>");
+ sh.vertexShader="attribute vec3 aLamp; varying vec3 lampWeight;\n"+sh.vertexShader.replace("#include <color_vertex>","#include <color_vertex>\n lampWeight=aLamp;");
+ sh.fragmentShader="uniform float marketLamp; varying vec3 lampWeight;\n"+sh.fragmentShader.replace("#include <opaque_fragment>","outgoingLight+=diffuseColor.rgb*marketLamp*lampWeight;\n#include <opaque_fragment>");
 }
 /* อบกรวยแสงขอบนุ่มลงใน aLamp เดิมครั้งเดียว จำกัดแสงไว้ที่บ้านลมทุก LOD */
 function lampWeights(arr){
  const house=arr===bpWallPos||arr===bpBallNearP||arr===bpBallMidP;
- const result=new Uint8Array(arr.length/3);
+ const result=new Uint8Array(arr.length);
  for(let i=0;i<arr.length;i+=3){
-  let closest=0;
+  let closest=0,tint=null;
   for(const f of marketFixtures){
    const dy=arr[i+1]-f.y,dx=arr[i]-f.x,dz=arr[i+2]-f.z;
    if(f===spot){
@@ -1103,16 +1181,16 @@ function lampWeights(arr){
      const cosine=(dx*axis.x+dy*axis.y+dz*axis.z)/Math.max(dist,.001);
      const cone=THREE.MathUtils.smoothstep(cosine,.46,.92);
      const fade=1-.19*THREE.MathUtils.smoothstep(dist,.55*bpData.S,1.65*bpData.S);
-     closest=Math.max(closest,(.47+.20*cone)*fade);
+     const power=(.32+.31*cone)*fade;if(power>closest){closest=power;tint=f.tint}
     }
     continue;
    }
    const r=f.r+.36,w=1-(dx*dx+dy*dy+dz*dz)/(r*r);
-   if(w>closest)closest=w;
+   if(w>closest){closest=w;tint=f.tint}
   }
-  result[i/3]=Math.round(151*closest*closest);
+  if(tint)for(let k=0;k<3;k++)result[i+k]=Math.round(151*closest*closest*tint[k]);
  }
- return new THREE.BufferAttribute(result,1,true)
+ return new THREE.BufferAttribute(result,3,true)
 }
 const makeBatch=(posArr,colArr,mat,renderOrder,name)=>{
 if(!posArr.length)return null;
@@ -1201,24 +1279,24 @@ if(bpBallMidMesh)bpBallMidMesh.visible=!1;
    ใช้ค่าสูงสุดต่อจุด ไม่ซ้อนสีเหลืองเมื่อร้านอยู่ติดกัน */
 const glowMat=new THREE.ShaderMaterial({
  transparent:true,depthWrite:false,uniforms:{uGain:{value:0}},
- vertexShader:"attribute float aSpill; varying float spill; void main(){spill=aSpill;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}",
- fragmentShader:"uniform float uGain;varying float spill;void main(){float a=spill*uGain;if(a<.003)discard;gl_FragColor=vec4(.98,.94,.86,a);}"
+ vertexShader:"attribute float aSpill;attribute vec3 aTone;varying vec3 shade; varying float spill; void main(){shade=aTone;spill=aSpill;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}",
+ fragmentShader:"uniform float uGain;varying vec3 shade;varying float spill;void main(){float a=spill*uGain;if(a<.003)discard;gl_FragColor=vec4(shade,a);}"
 });
 ownedMats.push(glowMat);
 function buildGlowMesh(res,name){
- const pos=[],weight=[],idx=[],len=totalLen+1.8,along=Math.ceil(len/res),wide=Math.ceil(2.96/res);
+ const pos=[],weight=[],tints=[],idx=[],len=totalLen+1.8,along=Math.ceil(len/res),wide=Math.ceil(2.96/res);
  for(let i=0;i<=along;i++){
   const s=i*len/along-.9,p=sampleRoadS(s),dir=tangentRoadS(s);
   for(let j=0;j<=wide;j++){
    const off=(j/wide-.5)*2.96,x=p.x+dir.z*off,z=p.z-dir.x*off;
-   let best=0;
+   let best=0,tint=tones[1][1];
    for(const f of marketFixtures){
     if(f===spot)continue; // ไม่มีวงไฟซ้ำบนพื้นใต้เสา
     const dx=x-f.x,dz=z-f.z,r=f.r+.68;
     const d=1-(dx*dx+dz*dz)/(r*r);
-    if(d>best)best=d
+    if(d>best){best=d;tint=f.tint}
    }
-   const k=weight.length;
+   tints.push(...tint);const k=weight.length;
    pos.push(x,groundY(x,z)+.012,z);
    weight.push(.31*best*best*Math.min(1,j,wide-j,i,along-i));
    if(i&&j)idx.push(k-wide-2,k-1,k,k-wide-2,k,k-wide-1);
@@ -1226,6 +1304,7 @@ function buildGlowMesh(res,name){
  }
  const g=new THREE.BufferGeometry;
  g.setAttribute("position",new THREE.Float32BufferAttribute(pos,3));
+ g.setAttribute("aTone",new THREE.Float32BufferAttribute(tints,3));
  g.setAttribute("aSpill",new THREE.Float32BufferAttribute(weight,1));
  g.setIndex(idx);ownedGeos.push(g);
  const m=new THREE.Mesh(g,glowMat);m.name=name;m.renderOrder=5;ownedMeshes.add(m);root.add(m);
@@ -1251,8 +1330,8 @@ sg.setAttribute("aSeed",new THREE.BufferAttribute(sSeed,1));
 ownedGeos.push(sg);
 smokeMat=new THREE.ShaderMaterial({
 transparent:!0,depthWrite:!1,uniforms:{uTime:{value:0},uAlpha:{value:0}},
-vertexShader:"attribute float aSeed;uniform float uTime;varying float vAge;void main(){float age=fract(uTime*0.26+aSeed);vAge=age;vec3 p=position;p.y+=age*0.58;p.x+=sin(uTime*1.3+aSeed*6.28)*0.07*age;p.z+=cos(uTime*1.1+aSeed*6.28)*0.06*age;vec4 mv=modelViewMatrix*vec4(p,1.);gl_Position=projectionMatrix*mv;gl_PointSize=clamp((10.0+16.0*age)/max(1.0,-mv.z),2.0,16.0);}",
-fragmentShader:"uniform float uAlpha;varying float vAge;void main(){float d=length(gl_PointCoord-0.5)*2.;float a=1.-smoothstep(0.,1.,d)*sin(vAge*3.14159)*0.34*uAlpha;if(a<0.01)discard;gl_FragColor=vec4(0.92,0.92,0.95,a);}"
+vertexShader:"attribute float aSeed;uniform float uTime;varying float vAge;void main(){float age=fract(uTime*0.26+aSeed);vAge=age;vec3 p=position;p.y+=age*0.58;p.x+=sin(uTime*1.3+aSeed*6.28)*0.07*age;p.z+=cos(uTime*1.1+aSeed*6.28)*0.06*age;vec4 mv=modelViewMatrix*vec4(p,1.);gl_Position=projectionMatrix*mv;gl_PointSize=clamp((16.0+24.0*age)/max(1.0,-mv.z),2.0,16.0);}",
+fragmentShader:"uniform float uAlpha;varying float vAge;void main(){float d=length(gl_PointCoord-0.5)*2.;float a=(1.-smoothstep(0.,1.,d))*sin(vAge*3.14159)*0.34*uAlpha;if(a<0.01)discard;gl_FragColor=vec4(0.92,0.92,0.95,a);}"
 });
 ownedMats.push(smokeMat);
 smokeMesh=new THREE.Points(sg,smokeMat);
@@ -1364,7 +1443,7 @@ parent.add(root);
 
 const stats={
 status:"READY",
-marketId,seed,slotBudget,normalTarget,totalUsableSlots,gap,capacityShortfall:Math.max(0,slotBudget-finalStalls.length-(ballPit?4:0)),
+marketId,seed,slotBudget,normalTarget,totalUsableSlots,gap,gaps,capacityShortfall:Math.max(0,slotBudget-finalStalls.length),
 bpDisplacedSlots,
 actualStalls:finalStalls.length,
 rowCounts,structCounts,
@@ -1390,7 +1469,7 @@ status:"READY",
 marketId,root,seed,rngBehav,rngGroup,
 totalLen,rwScale,edgeOff,gap,
 sampleAt,tangentAt,sampleRoadS,tangentRoadS,groundY,xform,
-finalStalls,occupied,groundObstacles,gateways,
+finalStalls,occupied,groundObstacles,gateways,gaps,
 ballPit,bpData,bpKidVecs,bounceUniforms,
 marketFixtures,boundCenter,boundRadius,
 stats,

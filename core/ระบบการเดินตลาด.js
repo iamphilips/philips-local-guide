@@ -8,6 +8,19 @@ const BODY_RADIUS=.068;
 const WALK_SPEED_BASE=.22;
 const FADE_RATE=1.45; /* เฟดร่างกายภายนอกเขตตลาดอย่างนุ่มนวล (~0.69 วิ ต่างจากของถือ 0.4 วิ) */
 
+// ตารางและเฟดกลางร่วมทุกตลาด เวลาเปิดอิงฉากเดิม วันอิงเวลาไทย
+const MARKET_FADE_SECONDS=2.4;
+function scheduled(cfg,mode,day){
+ if(!cfg.implement)return false;
+ const evening=mode==="golden"||mode==="night";
+ switch(cfg.schedule){
+ case "daily":return true;
+ case "sunday_morning":return day===0&&mode==="morning";
+ case "thursday_evening":return day===4&&evening;
+ case "existing_golden_night":return evening;
+ default:return false;
+ }
+}
 export function createMarketWalk(market,cfg,p={}){
 const THREE=p.THREE;
 const{
@@ -60,7 +73,7 @@ function locate(s,l,out){
  return out;
 }
 const gap=market.gap,rad=BODY_RADIUS+.009;
-const inMouth=s=>s>gap.lo-rad&&s<gap.hi+rad;
+const inMouth=s=>market.gaps.some(g=>s>g.lo-rad&&s<g.hi+rad);
 const laneBase=.333;
 const start=gateways.head.externalSpawnS,end=gateways.tail.externalSpawnS;
 function lane(s,dir){
@@ -84,13 +97,13 @@ for(let k=0;k<=count;k++)for(let i=0;i<2;i++){
 /* ตรวจตลอดเส้น ไม่เลือกเลนที่ทุกตัวเลือกถูกปิด */
 const crossings=[],locks=[];
 for(let s=1.45;s<totalLen-1.45;s+=step){
- if(inMouth(s)||Math.abs(s-ballPit.s)<ballPit.size*.6)continue;
+ if(inMouth(s)||ballPit&&Math.abs(s-ballPit.s)<ballPit.size*.6)continue;
  locate(s,lane(s,1),aim);locate(s,lane(s,-1),aux);
  if(segClear(aim.x,aim.z,aux.x,aux.z,rad+.055))crossings.push(s)
 }
 
 const vendorCount=finalStalls.length;
-const childCount=ballPit?(4+Math.floor(rngBehav()*5)):0;
+const childCount=ballPit?(3+Math.floor(rngBehav()*3)):0;
 const maxVisitors=Math.max(24,Math.min(48,Number.isFinite(cfg.visitorPoolMax)?cfg.visitorPoolMax:38));
 const unregisterZone=registerBalloonZone(market);
 const totalPool=vendorCount+childCount+maxVisitors;
@@ -146,7 +159,7 @@ function width(s,dir,wish){
  return w[i]+(w[i+1]-w[i])*(k-i);
 }
 
-/* เด็กเล่นบ้านลม 4-8 ฅน (คงพฤติกรรม 9 สถานะเดิมที่ผ่านตรวจรับแล้ว) */
+/* เด็กเล่นบ้านลม 3-5 ฅน (คงพฤติกรรม 9 สถานะเดิมที่ผ่านตรวจรับแล้ว) */
 for(let i=0;i<childCount;i++){
 const ag=agent(nextAgentId++,marketId,((i%3)+1));
 ag.role="child";
@@ -162,11 +175,11 @@ x:bpData.bx,y:bpData.by+bpData.floorT,z:bpData.bz,
 yaw:rngBehav()*6.28,ps:.28+.04*rngBehav(),
 alpha:0,gait:0,sit:0,slideProg:0,slideZ:bpData.slideZCenter,
 slideRes:null,stepIdx:0,waitSlideT:0,cooldownDur:2.5+rngBehav()*4,
-imp:0
+imp:0,avoid:0,stalled:0,detour:1,bestD:Infinity
 };
 agents.push(ag);owners.push(ow);childOwners.push(ow);
 ow.roundIdx=0;ow.rounds=Array.from({length:4},(_,j)=>({
- x:bpData.frontX+.20+.20*rngBehav(),z:(rngBehav()-.5)*.78,slide:bpData.slideZCenter+(rngBehav()-.5)*(bpData.slide85-.20),
+ x:bpData.frontX+.21+.17*rngBehav(),z:((i+2*j)%5-2)*.17+(rngBehav()-.5)*.035,slide:bpData.slideZCenter+(rngBehav()-.5)*(bpData.slide85-.20),
  play:4.5+3*rngBehav(),exit:j===3,cool:3+5*rngBehav()
 }));
 nextRound(ow);
@@ -299,8 +312,8 @@ function makePlan(v,g,index){
    const extra=pick(candidates);
    if(Math.abs(extra.s-steps.at(-1).s)>1.1)steps.push({leg,s:extra.s,stall:extra,act:"look",duration:.6+rngBehav()})
   }
-  const watch=ballPit.s+(ballPit.end==="tail"?1:-1)*(.36-.18*index);
-  if(g.groupType==="family"&&dir===-gap.bank&&inside(watch,lo,hi)){
+  const watch=ballPit&&ballPit.s+(ballPit.end==="tail"?1:-1)*(.36-.18*index);
+  if(ballPit&&g.groupType==="family"&&dir===-gap.bank&&inside(watch,lo,hi)){
    steps.push({leg,s:watch,act:"watch",duration:5.4,stall:null})
   }
  }
@@ -516,11 +529,11 @@ function updateMind(v,dt,tier){
 }
 let load=0;
 
-/* 5. ระบบยุบเด้งพื้นบ้านลม 7-10% ตามจำนวนเด็กภายใน 0-8 ฅน (ใช้สูตรเดียวกับ GPU Shader) */
+/* 5. ระบบยุบเด้งพื้นบ้านลม 7-10% ตามจำนวนเด็กภายใน 0-5 ฅน (ใช้สูตรเดียวกับ GPU Shader) */
 function bpDeformCap(activeInside){
 if(activeInside<=0)return 0;
 if(activeInside<=3)return .07;
-return Math.min(.10,.07+.0075*(activeInside-4));
+return Math.min(.10,.07+.015*(activeInside-3));
 }
 function sampleFloorDeform(wx,wz){
 if(!bpData||!bounceUniforms.uCap.value)return 0;
@@ -564,6 +577,7 @@ function findSafeSlideZ(ow){
  for(const x of childOwners)if(x!==ow){
  if((x.state==="sit"||x.state==="slide"||x.state==="landing")&&Math.abs(x.slideZ-z)<.19)return null;
  if(ow.state==="climb"&&x.state==="sit")return null;
+ if(x.alpha>.01&&x.lx>=bpData.frontX-.04&&x.lx<bpData.frontX+.16&&Math.abs(x.lz-z)<.13)return null;
 }
  return z;
 }
@@ -575,11 +589,25 @@ ow.stateT+=dt;ow.targetAge+=dt;
 ow.alpha=isOpen?Math.min(1,ow.alpha+dt*1.8):Math.max(0,ow.alpha-dt*2.2);
 const moveLocal=(tx,tz,spd)=>{
 const dx=tx-ow.lx,dz=tz-ow.lz,d=Math.hypot(dx,dz);
-if(d<1e-4)return!0;
+if(d<.009){ow.stalled=ow.avoid=0;ow.bestD=Infinity;return true}
+if(d<ow.bestD-.008){ow.stalled=0;ow.bestD=d}else ow.stalled+=dt;
+ow.avoid=Math.max(0,ow.avoid-dt);
+if(ow.stalled>.65&&ow.state==="play"){
+ // เปลี่ยนเป้าหมายบนเบาะเฉพาะเมื่อถูกขวาง เลือกช่องที่ห่างจากเพื่อน
+ let best=-1;
+ for(let i=0;i<6;i++){
+  const x=frontX+.22+.17*(i%2),z=(Math.floor(i/2)-1)*.29;
+  let clear=1;
+  for(const u of childOwners)if(u!==ow&&u.alpha>.01)clear=Math.min(clear,(u.lx-x)**2+(u.lz-z)**2);
+  if(clear>best){ow.tx=x;ow.tz=z;best=clear}
+ }
+ ow.stalled=ow.avoid=0;ow.bestD=Infinity;return false;
+}
 const step=Math.min(d,spd*dt);
 let nx,nz,ok=false;
 for(let k=0;k<5;k++){
- const turn=k===0?0:(k%2?1:-1)*(k>2?1.45:.75);
+ const turn=k===0?0:(k%2?ow.detour:-ow.detour)*(k>2?1.45:.75);
+ if(k&&!(k%2)&&ow.avoid>0)continue;
  if(k&&(ow.state==="sit"||ow.state==="climb"&&ow.stepIdx>0))break;
  const c=Math.cos(turn),s=Math.sin(turn);
  nx=ow.lx+(dx*c-dz*s)*step/d;nz=ow.lz+(dz*c+dx*s)*step/d;
@@ -590,14 +618,18 @@ for(let k=0;k<5;k++){
   const gap=(u.lx-nx)**2+(u.lz-nz)**2;
   if(gap<.115**2&&gap<=(u.lx-ow.lx)**2+(u.lz-ow.lz)**2){ok=false;break}
  }
- if(ok)break;
+ if(ok){if(k){ow.detour=Math.sign(turn);ow.avoid=.42}break}
 }
 if(!ok)return false;
+const mx=nx-ow.lx,mz=nz-ow.lz;
 ow.lx=nx;ow.lz=nz;ow.gait+=step*14;
-const desired=Math.atan2(dx*cs+dz*sn,-dx*sn+dz*cs);
+const desired=Math.atan2(mx*cs+mz*sn,-mx*sn+mz*cs);
 ow.yaw=smoothTurn(ow.ag,desired,dt,2*Math.PI/3);
 return (nx-tx)**2+(nz-tz)**2<1e-6;
 };
+if(ow.lastState!==ow.state){
+ ow.lastState=ow.state;ow.bestD=Infinity;ow.stalled=ow.avoid=0;ow.detour=ow.lz>0?-1:1;
+}
 ow.sit=0;ow.ag.busy=ow.state==="climb";
 if(ow.state==="cooldown"){
 ow.alpha=0;ow.ly=0;
@@ -614,8 +646,7 @@ if(moveLocal(frontX+.14,ow.round.z*.25,.22)||ow.stateT>3.5){ow.state="play";ow.s
 }else if(ow.state==="play"){
 ow.ly=floorT;
 
-const sway=.035*Math.sin(ow.stateT*1.35+ow.ag.phase*6.28);
-moveLocal(ow.tx+sway,ow.tz+.04*Math.sin(ow.stateT+ow.ag.id),.22);
+moveLocal(ow.tx,ow.tz,.22);
 if(ow.stateT>ow.round.play){
 if(ow.round.exit){
  if(!childOwners.some(k=>k!==ow&&(k.state==="enter"||k.state==="approach"||k.state==="exit"))){ow.state="exit";ow.stateT=0}
@@ -676,19 +707,18 @@ ow.ag.pos.x=ow.x;ow.ag.pos.y=ow.y;ow.ag.pos.z=ow.z;
 /* 9. ลูปอัปเดตหลักของระบบการเดินตลาด (Adaptive Intelligence 10/5/2/0.5 Hz + Render Interpolation) */
 const tmpMat=new THREE.Matrix4,tmpPos=new THREE.Vector3,tmpQuat=new THREE.Quaternion,tmpScale=new THREE.Vector3,tmpEuler=new THREE.Euler,tmpSphere=new THREE.Sphere;
 const frustum=new THREE.Frustum,projMat=new THREE.Matrix4;
-let staffed=false,simTime=0,openAlpha=0,lodTier=0;
+let staffed=false,simTime=0,openAlpha=0,progress=0,lodTier=0;
 
 function update(dtRaw,lightParam,modeArg,camArg){
 const dt=Math.min(.25,Math.max(0,Number.isFinite(dtRaw)?dtRaw:0));
 simTime+=dt;
 const mode=modeArg||(typeof p.getWorldMode==="function"?p.getWorldMode():p.worldMode)||"golden";
-const isOpen=mode==="golden"||mode==="night";
+const isOpen=scheduled(cfg,mode,(Math.floor((Date.now()+25200000)/86400000)+4)%7);
 const loadLevel=typeof p.getLoadLevel==="function"?p.getLoadLevel():(p.loadLevel||0);
 
 /* เฟดเปิด/ปิดตลาดอย่างนุ่มนวล */
-const targetOpen=isOpen?1:0;
-openAlpha+=(targetOpen-openAlpha)*Math.min(1,dt*2.4);
-if(Math.abs(openAlpha-targetOpen)<.005)openAlpha=targetOpen;
+progress=Math.max(0,Math.min(1,progress+(isOpen?dt:-dt)/MARKET_FADE_SECONDS));
+openAlpha=progress*progress*(3-2*progress);
 
 /* เชื่อมบริบทเวลาโลกเข้าพูลผู้ฅน (ซ่อนร่มส่วนตัวคืนแห้งอัตโนมัติ) */
 pool.setContext({worldMode:mode,isRaining:!1});
@@ -705,13 +735,13 @@ lodTier=level(lodTier,camDistSq,inView);
 }else{
 lodTier=0;
 }
-root.userData.marketRenderRate=inView?(lodTier===0?12:lodTier===1?8:4):1;
+root.userData.marketRenderRate=progress===0&&!isOpen?0:inView&&progress<1?12:inView?(lodTier===0?12:lodTier===1?8:4):1;
 
 /* อัปเดตแสงและเรขาคณิตของตลาดจากค่าส่วนกลางจริง */
 const centralGain=market.resolveCentralGain(lightParam);
 market.applyVisualState(openAlpha,centralGain,lodTier,simTime);
 
-if(openAlpha<=.005&&!isOpen){
+if(progress===0&&!isOpen){
 initial=false;nextEntry=0;
 for(const v of visitorOwners)if(v.ag.active){activate(v.ag,false);v.gateState="INACTIVE";v.route=null;v.itinerary=v.groupMembers=null}
 if(staffed){
@@ -736,8 +766,8 @@ if(!staffed){
 load=loadLevel;
 if(bpData){
  bounceUniforms.uTime.value=simTime;
- for(const v of childOwners){stepChild(v,dt,isOpen);updateMind(v,dt,inView?lodTier:3)}
- updatePlaygroundBounce(dt,isOpen);
+ for(const v of childOwners){stepChild(v,dt,progress>0);updateMind(v,dt,inView?lodTier:3)}
+ updatePlaygroundBounce(dt,progress>0);
 }
 traffic(dt,isOpen,inView,lodTier);
 for(const vo of vendorOwners){
@@ -764,15 +794,24 @@ ow.rx=ow.x;ow.ry=ow.y;ow.rz=ow.z;
 tmpPos.set(ow.rx,ow.ry,ow.rz);
 const tier=pool.classify(ag,tmpPos,.45);
 if(tier===3)continue;
-tmpEuler.set(0,ow.yaw,0);
+// ท่าค้าขายตามนิสัยและคู่สนทนา ใช้กระดูกจำลองใน shader เดิม ไม่ย้ายจุดยืน
+const selling=ow.kind==="vendor"&&tier<2;
+let reach=0,offer=0,shift=0;
+if(selling){
+ const t=ow.shiftT*(.82+.11*ag.trait),beat=Math.max(0,Math.sin(t*1.47));
+ const effort=ag.client?.85:ag.partner?.62:.42;
+ reach=effort*beat*beat;offer=effort*.78*Math.max(0,Math.sin(t*1.47-1.54));
+ shift=Math.sin(t*1.04)*(.045+.11*beat);
+}
+tmpEuler.set(0,ow.yaw+shift,0);
 tmpQuat.setFromEuler(tmpEuler);
 tmpScale.setScalar(ow.ps);
 tmpMat.compose(tmpPos,tmpQuat,tmpScale);
-const stride=ow.kind==="vendor"?0:(ow.speed>.01||ow.kind==="child"&&!ow.sit?Math.sin(ow.gait)*.85:0);
+const stride=ow.kind==="vendor"?shift*(ow.seated?.38:.92):(ow.speed>.01||ow.kind==="child"&&!ow.sit?Math.sin(ow.gait)*.85:0);
 const sit=ow.kind==="vendor"?(ow.seated?1:0):(ow.sit||0);
 const climbing=ow.kind==="child"&&ow.state==="climb";
-const handR=climbing?.52+.4*Math.sin(ow.gait):ag.arm||0;
-const handL=climbing?.52-.4*Math.sin(ow.gait):ow.kind==="vendor"?(.08+.06*Math.sin(ow.shiftT)):0;
+const handR=climbing?.52+.4*Math.sin(ow.gait):Math.max(ag.arm||0,reach);
+const handL=climbing?.52-.4*Math.sin(ow.gait):selling?.075+offer:0;
 pool.put(tier,tmpMat,0xffffff,stride,sit,a,handR,handL,ag.item||0);
 }
 pool.end();
