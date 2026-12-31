@@ -1,15 +1,14 @@
 import{coreSpatial,lodTier}from"../core/เขตควบคุมพื้นที่.js";
 import{LIGHTING_EFFECTS as _LE}from"../core/ระบบแสง.js";
-import{NAV_POLICY,hullSafe as _coreHullSafe,sweptHullSafe as _coreSweptHullSafe,obbOverlap as _coreObbOverlap,buildCertifiedCargoLanes as _coreBuildLanes,createNavTraffic as _coreCreateNavTraffic,integrateCargoSpeed as _integrateCargoSpeed,runNavigationCatchUp as _runNavCatchUp,isNavCacheValid as _coreNavValid,ensureCargoCorridor as _coreEnsureCorridor,isCargoCorridorReady as _coreCorridorReady,isCargoCorridorBroadSafe as _coreBroadSafe,ensureWaterWetMask as _coreEnsureWetMask}from"../core/ระบบเดินเรือ.js";
-/* การเดินเรือบรรทุกและหลีกเลี่ยงการชน — ใช้สถานะและตัวแปรร่วมจากแผนที่เดิม */
+import{NAV_POLICY,sweptHullSafe as _coreSweptHullSafe,buildCertifiedCargoLanes as _coreBuildLanes,createNavTraffic as _coreCreateNavTraffic,integrateCargoSpeed as _integrateCargoSpeed,runNavigationCatchUp as _runNavCatchUp,ensureCargoCorridor as _coreEnsureCorridor,isCargoCorridorReady as _coreCorridorReady,isCargoCorridorBroadSafe as _coreBroadSafe,ensureWaterWetMask as _coreEnsureWetMask}from"../core/ระบบเดินเรือ.js";
+/* การเดินเรือบรรทุกและหลีกเลี่ยงการชน — ส่งต่อการตัดสินใจจราจรและเกณฑ์ความปลอดภัยทั้งหมดให้ core/ระบบเดินเรือ.js */
 export function*open(t){
 /* การเดินเรือบรรทุกและหลีกเลี่ยงการชน */
 function e(){_coreBuildLanes(t)}Object.defineProperties(t,{at:{get:()=>a},sailing:{get:()=>n},buildLanes:{get:()=>e,set:t=>{e=t}},updateCargo:{get:()=>r,set:t=>{r=t}}}),yield;
-/* ระบบความปลอดภัยเดินเรือร่วม: Dynamic Ship Domain, Predictive Crossing Reservation, Safe Gate, Narrow Channel และสุ่มเรือประจำเซสชัน */
+/* ตัวเชื่อมต่อเรือสินค้ากับระบบเดินเรือส่วนกลาง (ไม่มีการวัดน้ำ ตัดสินสิทธิ์ หรือกำหนดระยะปลอดภัยอิสระในออฟเจ็กต์) */
 const _p0=new t.THREE.Vector3,_p1=new t.THREE.Vector3,_p2=new t.THREE.Vector3,_p3=new t.THREE.Vector3,_p4=new t.THREE.Vector3;
-const _HW=NAV_POLICY.envelopes.cargo.hw,_HBOW=NAV_POLICY.envelopes.cargo.bow,_HSTERN=NAV_POLICY.envelopes.cargo.stern,_EXTRA_CLR=NAV_POLICY.extraClearance,_FHW=NAV_POLICY.envelopes.ferry.hw,_FBOW=NAV_POLICY.envelopes.ferry.bow,_FSTERN=NAV_POLICY.envelopes.ferry.stern,_FHL=Math.max(_FBOW,_FSTERN);
-let _decTick=0,_navSeq=1;
-/* สร้างเมล็ดสุ่มประจำเซสชัน 1 ครั้งต่อการเปิดหน้าเว็บ (ไม่สุ่มซ้ำรายเฟรมหรือตามมุมกล้อง) */
+let _decTick=0;
+/* สร้างเมล็ดสุ่มประจำเซสชัน 1 ครั้งต่อการเปิดหน้าเว็บ */
 const _makeSessionSeed=()=>{try{if(globalThis.crypto?.getRandomValues){const b=new Uint32Array(1);globalThis.crypto.getRandomValues(b);return(b[0]^Date.now())>>>0}}catch{}return(Date.now()^Math.floor(Math.random()*4294967295))>>>0};
 let _rngState=_makeSessionSeed();
 const _navRng=()=>{_rngState=(_rngState+0x6d2b79f5)>>>0;let z=_rngState;z=Math.imul(z^(z>>>15),z|1);z^=z+Math.imul(z^(z>>>7),z|61);return((z^(z>>>14))>>>0)/4294967296};
@@ -19,91 +18,15 @@ path.getPointAt(u,outPos),path.getPointAt(u0,_p1),path.getPointAt(u1,_p2);
 const dx=(_p2.x-_p1.x)*dir,dz=(_p2.z-_p1.z)*dir,dl=Math.hypot(dx,dz)||1;
 outFwd.set(dx/dl,0,dz/dl);return outPos
 };
-/* ส่งต่อการตรวจความลึกโลกจริง (World-Y 0.28/0.22), กรอบตัวเรือ, Swept Hull และ OBB-SAT ให้ core/ระบบเดินเรือ.js */
-const _hullSafe=(cx,cz,fx,fz)=>_coreHullSafe(t,cx,cz,fx,fz,"cargo");
-const _sweptHullSafe=(x0,z0,fx0,fz0,x1,z1,fx1,fz1)=>_coreSweptHullSafe(t,x0,z0,fx0,fz0,x1,z1,fx1,fz1,"cargo");
-const _obbOverlap=_coreObbOverlap;
-/* แคชขอบเขตเดินเรือปลอดภัยล่วงหน้าทั้ง 2 เลน (ตรวจร่องน้ำเดิมและระยะเบี่ยงขวา คำนวณใหม่เมื่อระดับน้ำหรือเลนเปลี่ยน) */
-/* ใช้ข้อมูลร่องน้ำและตัวตรวจช่วงปลอดภัยจาก Core โดยตรง (ไม่สแกนซ้ำในออฟเจ็กต์) */
 const _ensureCorridor=()=>_coreEnsureCorridor(t,_laneFrame);
 const _broadSafe=(dir,sStart,sEnd,reqOff)=>_coreBroadSafe(t,dir,sStart,sEnd,reqOff);
-/* คาดการณ์ตำแหน่ง ทิศทาง และระยะเบี่ยงของเรือสินค้า ณ เวลา dt ข้างหน้า (รวมความเฉื่อยและแผนเปลี่ยนเลนจริง) */
-const _predictCargo=(c,dt,outPos,outFwd)=>{
-const ud=c.g.userData,v0=c.curSpeed??t.speed,vTgt=ud.targetSpeed??t.speed,av=c.av;
-const loadM=1+.5*Math.max(0,Math.min(1,ud.cargoFrac??0)),tau=(vTgt>=v0?ud.tauAcc??4:ud.tauDec??2.5)*loadM;
-const adv=dt<=0?0:vTgt*dt+(v0-vTgt)*tau*(1-Math.exp(-dt/Math.max(.1,tau)));
-const sF=c.s+adv*c.dir;
-_laneFrame(c.path,sF,c.dir,outPos,outFwd);
-let off=av?av.curOff:0,slope=0;
-if(av&&("SHIFT"===av.state||"RECOVER"===av.state)){
-const d=av.dist+Math.max(0,adv),uQ=Math.min(1,d/CARGO_CFG.shiftDist);
-const sQ=uQ*uQ*uQ*(uQ*(6*uQ-15)+10),dsQ=30*uQ*uQ*(1-uQ)*(1-uQ)/CARGO_CFG.shiftDist;
-off=av.startOff+(av.tgtOff-av.startOff)*sQ,slope=uQ<1?(av.tgtOff-av.startOff)*dsQ:0
-}
-if(Math.abs(off)>1e-4){outPos.x+=-outFwd.z*off,outPos.z+=outFwd.x*off}
-if(Math.abs(slope)>1e-4){
-const yd=Math.atan2(-slope,1),cs=Math.cos(yd),sn=Math.sin(yd),fx=outFwd.x,fz=outFwd.z;
-outFwd.set(fx*cs-fz*sn,0,fx*sn+fz*cs)
-}
-return sF
-};
-/* ตรวจเส้นทางเปลี่ยนเลนแบบ Quintic ตลอดช่วง (รวมหัว-ท้าย-ขอบและมุมเลี้ยวจริงทุกช่วงย่อย) */
-const _transitionSafe=(path,sStart,dir,fromOff,toOff,shiftSpan,holdSpan)=>{
-if(!_ensureCorridor())return!1;
-const wy=t.getWaterY(),rl=t.runLength,maxOff=Math.max(fromOff,toOff);
-if(!_broadSafe(dir,sStart,sStart+dir*(shiftSpan+holdSpan),maxOff))return!1;
-const tot=shiftSpan+holdSpan,steps=Math.max(12,Math.ceil(tot/2));
-for(let i=0;i<=steps;i++){
-const d=tot*(i/steps),ss=sStart+dir*d;
-if(Math.abs(ss)>=rl-2)continue;
-let off=toOff,slope=0;
-if(d<shiftSpan){const u=d/shiftSpan,sQ=u*u*u*(u*(6*u-15)+10),dsQ=30*u*u*(1-u)*(1-u)/shiftSpan;off=fromOff+(toOff-fromOff)*sQ,slope=(toOff-fromOff)*dsQ}
-_laneFrame(path,ss,dir,_p0,_p2);
-const rx=-_p2.z,rz=_p2.x,cx=_p0.x+rx*off,cz=_p0.z+rz*off;
-const yawD=Math.atan2(-slope,1),cY=Math.cos(yawD),sY=Math.sin(yawD);
-const hfx=_p2.x*cY-_p2.z*sY,hfz=_p2.x*sY+_p2.z*cY;
-if(!_hullSafe(cx,cz,hfx,hfz,wy))return!1
-}
-return!0
-};
-/* ระบบจองพื้นที่ตัดกันและตัดสินสิทธิ์ร่วมระหว่างเรือสินค้ากับเรือข้ามฟากทุกเส้นทาง (ปกติ/เชียงของ/สามเหลี่ยมทองคำ) */
-const _resMap=new Map;
-const _projectS=(path,dir,x,z)=>{
-const samples=path.samples;
-if(!samples)return null;
-let bestD=1e9,bestI=0;
-for(let i=0;i<=samples.n;i+=4){const p=samples.pts[i],d=(p.x-x)**2+(p.z-z)**2;if(d<bestD){bestD=d;bestI=i}}
-let lo=Math.max(0,bestI-4),hi=Math.min(samples.n,bestI+4);
-for(let i=lo;i<=hi;i++){const p=samples.pts[i],d=(p.x-x)**2+(p.z-z)**2;if(d<bestD){bestD=d;bestI=i}}
-return{s:-t.runLength+2*t.runLength*(bestI/samples.n),dist:Math.sqrt(bestD)}
-};
-t.navTraffic=_coreCreateNavTraffic(t,{predictCargo:_predictCargo,projectS:_projectS,laneFrame:_laneFrame,maxStarboardOff:CARGO_CFG.maxStarboardOff});
-const o=(e,o,n)=>{if(!e._navId)e._navId=_navSeq++;e.dir=n,e.s=o,e.age=0,e.active=!0,e.path=t.cargoLanes[n>0?0:1],e.g.visible=!0,t.varyCargo(e.g,n),e.g.userData.targetSpeed??=t.speed*(e.g.userData.speedMul??.675),e.curSpeed=e.g.userData.targetSpeed,e.av?((e.av.state="CRUISE"),(e.av.curOff=0),(e.av.startOff=0),(e.av.tgtOff=0),(e.av.dist=0),(e.av.lock=null),(e.av.wait=0)):e.av={state:"CRUISE",curOff:0,startOff:0,tgtOff:0,dist:0,lock:null,wait:0}},n=(e,o)=>{const out=new t.THREE.Vector3;_predictCargo(e,o,out,_p2);return out};
-/* ตรวจว่าจุดเริ่มต้นสุ่มประจำเซสชันปลอดภัยทั้งตลิ่ง ระยะห่างทิศเดียวกัน เรือสวน และเรือข้ามฟาก */
-const _canSpawnAt=(sVal,dir,placed,wy)=>{
-const li=dir>0?0:1,path=t.cargoLanes[li];
-if(!_broadSafe(dir,sVal-2,sVal+2,0))return!1;
-_laneFrame(path,sVal,dir,_p0,_p2);
-if(!_hullSafe(_p0.x,_p0.z,_p2.x,_p2.z,wy))return!1;
-for(const u of placed){
-if(u.dir===dir&&Math.abs(u.s-sVal)<94)return!1;
-if(u.dir!==dir){
-_laneFrame(u.path,u.s,u.dir,_p3,_p4);
-if(_obbOverlap(_p0.x,_p0.z,_p2.x,_p2.z,_HBOW,_HSTERN,_HW,_p3.x,_p3.z,_p4.x,_p4.z,_HBOW,_HSTERN,_HW,_EXTRA_CLR+6))return!1
-}}
-for(const f of t.ferryFleet||[]){
-if(!f.active&&!f.g.visible)continue;
-const fp=f.g.position,fy=f.g.rotation.y;
-if(_obbOverlap(_p0.x,_p0.z,_p2.x,_p2.z,_HBOW,_HSTERN,_HW,fp.x,fp.z,Math.sin(fy),Math.cos(fy),_FBOW,_FSTERN,_FHW,_EXTRA_CLR+4))return!1
-}
-return!0
-};
-/* สุ่มกระจายเรือสินค้าประจำเซสชัน (ไม่ใช้พิกัดตายตัว 6 จุดเดิม คงสมดุลทิศทางและจำนวนตามภาระเครื่อง) */
-const _bootSessionFleet=(wantCount,wy)=>{
+t.navTraffic=_coreCreateNavTraffic(t,{laneFrame:_laneFrame});
+const o=(e,o,n)=>{t.navTraffic.ensureVesselId(e);e.dir=n,e.s=o,e.age=0,e.active=!0,e.path=t.cargoLanes[n>0?0:1],e.g.visible=!0,t.varyCargo(e.g,n),e.g.userData.targetSpeed??=t.speed*(e.g.userData.speedMul??.675),e.curSpeed=e.g.userData.targetSpeed,e.av?((e.av.state="CRUISE"),(e.av.curOff=0),(e.av.startOff=0),(e.av.tgtOff=0),(e.av.dist=0),(e.av.lock=null),(e.av.zoneId=null),(e.av.wait=0)):e.av={state:"CRUISE",curOff:0,startOff:0,tgtOff:0,dist:0,lock:null,zoneId:null,wait:0}},n=(e,o)=>{const out=new t.THREE.Vector3;t.navTraffic.predictCargo(e,o,out,_p2);return out};
+/* สุ่มกระจายเรือสินค้าประจำเซสชันโดยผ่านการตรวจความปลอดภัยจาก Core */
+const _bootSessionFleet=wantCount=>{
 const pool=t.cargoFleet.map((_,i)=>i);
 for(let i=pool.length-1;i>0;i--){const j=Math.floor(_navRng()*(i+1));const tmp=pool[i];pool[i]=pool[j];pool[j]=tmp}
-const dirs=[];
-const startDir=_navRng()<.5?1:-1;
+const dirs=[],startDir=_navRng()<.5?1:-1;
 for(let i=0;i<wantCount;i++)dirs.push(i%2?(-startDir):startDir);
 const placed=[],rl=t.runLength-16;
 for(let idx=0;idx<wantCount;idx++){
@@ -111,7 +34,7 @@ const boat=t.cargoFleet[pool[idx]],dir=dirs[idx];
 let chosenS=null;
 for(let att=0;att<36;att++){
 const candS=-rl+2*rl*_navRng();
-if(_canSpawnAt(candS,dir,placed,wy)){chosenS=candS;break}
+if(t.navTraffic.canSpawnCargoAt(candS,dir,placed,t.ferryFleet)){chosenS=candS;break}
 }
 if(null!==chosenS){
 o(boat,chosenS,dir);
@@ -125,100 +48,32 @@ if(!t.cargoLanes.length||!t._navCorridorMeta?.certified)return;
 const _cu=_runNavCatchUp(t,e,{maxStep:.25,laneFrame:_laneFrame,cargoFleet:t.cargoFleet,ferryFleet:t.ferryFleet});e=_cu.dt;
 _ensureCorridor();
 const a=2===t.loadLevel?3:r?5:6;
-const wy=t.getWaterY();
-if(n&&t.cargoBoot&&!t.draining.length&&_coreCorridorReady(t)){t.cargoBoot=!1;_bootSessionFleet(a,wy)}
+if(n&&t.cargoBoot&&!t.draining.length&&_coreCorridorReady(t)){t.cargoBoot=!1;_bootSessionFleet(a)}
 const runPlan=(_decTick++%2===0);
-/* ปลดล็อกช่องแคบเมื่อเรือเจ้าของสิทธิ์ผ่านพ้นช่วงแคบไปแล้ว */
-let _nl=t.navTraffic.getNarrowLock();
-if(_nl){
-const own=_nl.owner;
-if(!own||!own.active||(own.s-_nl.exitS)*own.dir>_HSTERN+_EXTRA_CLR+4){t.navTraffic.setNarrowLock(null);_nl=null}
-}
+const cm=NAV_POLICY.cargoMotion,tr=NAV_POLICY.traffic;
+/* รับคำตัดสินจราจรทั้งหมดจาก Core แบบ Snapshot เดียวต่อติ๊ก */
+const plan=t.navTraffic.planCargoTraffic(t.cargoFleet,e,runPlan,t.ferryFleet);
 for(const o of t.cargoFleet){
-if(!o.active&&!o.g.visible)continue;
-if(!o._navId)o._navId=_navSeq++;
+if(!o.active)continue;
+const dec=plan.decisions.get(o)||{cap:0,avAction:null};
 const ud=o.g.userData,baseTgt=ud.targetSpeed??(ud.targetSpeed=t.speed*(ud.speedMul??.675));
-let cap=baseTgt;
-/* ระยะห่างเรือสินค้าทิศเดียวกันคงเดิม 94 หน่วย */
-for(const u of t.cargoFleet){if(u===o||(!u.active&&!u.g.visible)||u.dir!==o.dir)continue;const gap=(u.s-o.s)*o.dir;if(gap>0&&gap<94)cap=Math.min(cap,Math.max(0,(u.curSpeed??t.speed)*Math.min(1,(gap-18)/76)))}
-/* ยอมให้เรือข้ามฟากที่ได้รับสิทธิ์จองเส้นทางและกำลังข้ามร่องน้ำพ้นทางก่อน */
-cap=t.navTraffic.cargoYieldCap(o,cap);
-const _exIvs=t._navCorridorMeta?.exclusiveIntervals;
-if(_exIvs?.length){
- const _li=o.dir>0?0:1;
- for(const _iv of _exIvs){
-  const _r=_li===0?_iv.lane0:_iv.lane1,entry=_li===0?_r[0]:_r[1],exit=_li===0?_r[1]:_r[0];
-  const dEnt=(entry-o.s)*o.dir,dExt=(exit-o.s)*o.dir;
-  if(dExt<-_HSTERN-_EXTRA_CLR)continue;
-  if(dEnt<26){
-   if(!_nl){_nl={owner:o,exitS:exit};t.navTraffic.setNarrowLock(_nl)}
-   else if(_nl.owner!==o){cap=dEnt<=4?0:Math.min(cap,baseTgt*Math.max(0,(dEnt-4)/22))}
-  }
- }
+const av=o.av||(o.av={state:"CRUISE",curOff:0,startOff:0,tgtOff:0,dist:0,lock:null,zoneId:null,wait:0}),cur0=o.curSpeed??baseTgt;
+if(dec.avAction){
+const act=dec.avAction;
+if("SHIFT"===act.type){av.state="SHIFT",av.startOff=av.curOff,av.tgtOff=act.tgtOff,av.dist=0,av.lock=act.lock,av.zoneId=null,av.wait=0}
+else if("APPROACH"===act.type){av.state="APPROACH",av.lock=act.lock,av.zoneId=act.zoneId||null}
+else if("RECOVER"===act.type){av.state="RECOVER",av.startOff=av.curOff,av.tgtOff=0,av.dist=0,av.lock=null,av.zoneId=null}
+else if("CRUISE"===act.type){av.state="CRUISE",av.lock=null,av.zoneId=null}
 }
-const av=o.av||(o.av={state:"CRUISE",curOff:0,startOff:0,tgtOff:0,dist:0,lock:null,wait:0}),cur0=o.curSpeed??baseTgt;
-if(runPlan){
-let risk=!1,threat=null,minSep=1e9,cpaT=0;
-_laneFrame(o.path,o.s,o.dir,_p0,_p2);
-const afx=_p2.x,afz=_p2.z,pAx=o.g.position.x,pAz=o.g.position.z,vAx=afx*cur0,vAz=afz*cur0;
-for(const u of t.cargoFleet){
-if(u===o||(!u.active&&!u.g.visible)||u.dir===o.dir)continue;
-_laneFrame(u.path,u.s,u.dir,_p3,_p4);
-const vB=u.curSpeed??t.speed,rx=u.g.position.x-pAx,rz=u.g.position.z-pAz,vx=_p4.x*vB-vAx,vz=_p4.z*vB-vAz,vv=vx*vx+vz*vz;
-if(vv<1e-4)continue;
-const tcpa=Math.max(0,Math.min(CARGO_CFG.cpaHorizon,-(rx*vx+rz*vz)/vv));
-const dcpa=Math.hypot(rx+vx*tcpa,rz+vz*tcpa),along=rx*afx+rz*afz;
-const reqLat=2*_HW+_EXTRA_CLR;
-if(along>-10&&along<72&&tcpa>0&&dcpa<reqLat+1.2&&dcpa<minSep){minSep=dcpa,risk=!0,threat=u,cpaT=tcpa}
-}
-if(risk&&threat){
-if("CRUISE"===av.state||"RECOVER"===av.state||"APPROACH"===av.state){
-let bestOff=0;
-/* เลือกระยะเบี่ยงที่น้อยที่สุดที่เพียงพอและปลอดภัย (2.8 เป็นเพดานไม่ใช่เป้าหมาย) */
-if(_coreCorridorReady(t)){
-for(const cand of[.8,1.4,2.1,CARGO_CFG.maxStarboardOff]){
-if(cand<av.curOff-.05)continue;
-if(!_transitionSafe(o.path,o.s,o.dir,av.curOff,cand,CARGO_CFG.shiftDist,14))continue;
-_laneFrame(o.path,o.s+cur0*cpaT*o.dir,o.dir,_p3,_p4);
-const pxA=_p3.x-_p4.z*cand,pzA=_p3.z+_p4.x*cand;
-_predictCargo(threat,cpaT,_p0,_p2);
-if(!_obbOverlap(pxA,pzA,_p4.x,_p4.z,_HBOW,_HSTERN,_HW,_p0.x,_p0.z,_p2.x,_p2.z,_HBOW,_HSTERN,_HW,_EXTRA_CLR)){bestOff=cand;break}
-}}
-if(bestOff>0){av.state="SHIFT",av.startOff=av.curOff,av.tgtOff=bestOff,av.dist=0,av.lock=threat,av.wait=0}
-else{
-/* Narrow Channel Traffic Arbitration: สวนกันไม่ได้ในช่องแคบ ให้ผ่านทีละทิศทางตามลำดับถึงก่อน/ID คงที่ */
-av.state="APPROACH",av.lock=threat;
-const sMeet=o.s+cur0*cpaT*o.dir;
-if(!_nl){
-const win=o._navId<threat._navId;
-const own=win?o:threat;
-_nl={owner:own,exitS:own===o?(sMeet+o.dir*18):(threat.s+(threat.curSpeed??t.speed)*cpaT*threat.dir+threat.dir*18)};
-t.navTraffic.setNarrowLock(_nl)
-}
-if(_nl&&_nl.owner!==o){
-const holdGap=(sMeet-o.s)*o.dir-24;
-cap=holdGap<=2?0:Math.min(cap,baseTgt*Math.min(.55,holdGap/24))
-}else{cap=Math.min(cap,baseTgt*.55)}
-}
-}
-}else if("SHIFT"===av.state||"PASSING"===av.state){
-let cleared=!0;
-if(av.lock&&(av.lock.active||av.lock.g.visible)){const rx=av.lock.g.position.x-pAx,rz=av.lock.g.position.z-pAz,along=rx*afx+rz*afz;if(along>-12)cleared=!1}
-if(cleared&&_transitionSafe(o.path,o.s,o.dir,av.curOff,0,CARGO_CFG.shiftDist,4)){av.state="RECOVER",av.startOff=av.curOff,av.tgtOff=0,av.dist=0,av.lock=null}
-}else if("APPROACH"===av.state){av.state="CRUISE",av.lock=null}
-}else if("APPROACH"===av.state){
-if(_nl&&_nl.owner!==o)cap=Math.min(cap,baseTgt*.25);else cap=Math.min(cap,baseTgt*.55)
-}
-const _ig=_integrateCargoSpeed(cur0,cap,e,ud.tauAcc,ud.tauDec,ud.cargoFrac);
-let cur=_ig.v1;
-let sNext=o.s+_ig.dist*o.dir,offNext=av.curOff,latSlope=0,nextState=av.state,nextDist=av.dist;
+const _ig=_integrateCargoSpeed(cur0,dec.cap,e,ud.tauAcc,ud.tauDec,ud.cargoFrac);
+let cur=_ig.v1,sNext=o.s+_ig.dist*o.dir,offNext=av.curOff,latSlope=0,nextState=av.state,nextDist=av.dist;
 if("SHIFT"===av.state||"RECOVER"===av.state){
 nextDist=av.dist+cur*e;
-const uQ=Math.min(1,nextDist/CARGO_CFG.shiftDist),sQ=uQ*uQ*uQ*(uQ*(6*uQ-15)+10),dsQ=30*uQ*uQ*(1-uQ)*(1-uQ)/CARGO_CFG.shiftDist;
+const uQ=Math.min(1,nextDist/cm.shiftDist),sQ=uQ*uQ*uQ*(uQ*(6*uQ-15)+10),dsQ=30*uQ*uQ*(1-uQ)*(1-uQ)/cm.shiftDist;
 offNext=av.startOff+(av.tgtOff-av.startOff)*sQ,latSlope=(av.tgtOff-av.startOff)*dsQ;
 if(uQ>=1){offNext=av.tgtOff,nextState="SHIFT"===av.state?"PASSING":"CRUISE"}
 }
-/* Mandatory Safe Movement Gate: ตรวจกรอบกวาดผ่านจริงทุกสถานะ (รวม CRUISE และ off=0) ก่อน commit ตำแหน่ง */
+/* ด่านความปลอดภัย Swept Hull จาก Core ก่อน commit ตำแหน่งทุกเฟรม */
 if(Math.abs(sNext)<t.runLength-4){
 _laneFrame(o.path,o.s,o.dir,_p3,_p4);
 const prevX=_p3.x-_p4.z*av.curOff,prevZ=_p3.z+_p4.x*av.curOff;
@@ -226,13 +81,13 @@ _laneFrame(o.path,sNext,o.dir,_p0,_p2);
 const rxN=-_p2.z,rzN=_p2.x,cxN=_p0.x+rxN*offNext,czN=_p0.z+rzN*offNext;
 const ydN=Math.atan2(-latSlope,1),cN=Math.cos(ydN),sN=Math.sin(ydN);
 const fxN=_p2.x*cN-_p2.z*sN,fzN=_p2.x*sN+_p2.z*cN;
-const stepSafe=_coreCorridorReady(t)&&_sweptHullSafe(prevX,prevZ,_p4.x,_p4.z,cxN,czN,fxN,fzN,wy);
+const stepSafe=_coreCorridorReady(t)&&_coreSweptHullSafe(t,prevX,prevZ,_p4.x,_p4.z,cxN,czN,fxN,fzN,"cargo");
 if(!stepSafe){
-if(Math.abs(av.curOff)>1e-4&&_transitionSafe(o.path,o.s,o.dir,av.curOff,0,CARGO_CFG.shiftDist,4)){
+if(Math.abs(av.curOff)>1e-4&&t.navTraffic.isTransitionSafe(o.path,o.s,o.dir,av.curOff,0,cm.shiftDist,tr.recoverHoldSpan)){
 nextState="RECOVER",av.startOff=av.curOff,av.tgtOff=0,nextDist=0,av.lock=null,sNext=o.s,offNext=av.curOff,latSlope=0
 }else{
-const tauB=(ud.tauDec??2.5)*loadM;
-cur=cur*Math.exp(-e/Math.max(.1,tauB)),sNext=o.s,offNext=av.curOff,latSlope=0,nextDist=av.dist
+const brk=t.navTraffic.computeBrakingEnvelope(cur,ud.tauDec,ud.cargoFrac,e,0);
+cur=cur*Math.exp(-e/Math.max(cm.minTau,brk.tau)),sNext=o.s,offNext=av.curOff,latSlope=0,nextDist=av.dist
 }
 }}
 o.curSpeed=cur,o.s=sNext,o.age+=e,av.curOff=offNext,av.state=nextState,av.dist=nextDist;
@@ -243,21 +98,20 @@ _laneFrame(o.path,o.s,o.dir,_p0,_p2);
 o.g.position.x+=-_p2.z*av.curOff,o.g.position.z+=_p2.x*av.curOff,o.g.rotation.y+=Math.atan2(-latSlope,1)
 }
 o.renderAlpha=Math.min(o.age/3,rem/(5*Math.max(.2,cur))),rem<=0?(o.g.visible=!1,o.active=!1,o.dir=-o.dir):t.boatMoving=!0}
-if(n||t.cargoFleet.some(t=>t.active||t.g.visible)||(t.cargoBoot=!0),!n||t.draining.length||t.cargoBoot||!_coreCorridorReady(t))return;
-const g=t.cargoFleet.filter(t=>t.active||t.g.visible);if(g.length>=a)return;
-/* สุ่มเลือกเรือว่างและทิศทางเข้าฉากจากสตรีมเซสชันโดยไม่วนดัชนีตายตัว */
-const free=t.cargoFleet.filter(t=>!t.active&&!t.g.visible);if(!free.length)return;
+if(n||t.cargoFleet.some(t=>t.active)||(t.cargoBoot=!0),!n||t.draining.length||t.cargoBoot||!_coreCorridorReady(t))return;
+const g=t.cargoFleet.filter(t=>t.active);if(g.length>=a)return;
+const free=t.cargoFleet.filter(t=>!t.active);if(!free.length)return;
 const pickBoat=free[Math.floor(_navRng()*free.length)];
 const dOrder=_navRng()<.5?[1,-1]:[-1,1];
 for(const d of dOrder){
 const entryS=-d*t.runLength;
-if(g.every(u=>u.dir!==d||t.runLength+u.s*d>94)&&_broadSafe(d,entryS+d*4,entryS+d*10,0)){
+if(g.every(u=>u.dir!==d||t.runLength+u.s*d>tr.followingSlowStart)&&_broadSafe(d,entryS+d*4,entryS+d*10,0)){
 o(pickBoat,entryS,d),t.placeBoat(pickBoat.g,pickBoat.path,d>0?0:1,d),pickBoat.renderAlpha=0,t.fadeObject(pickBoat.g,0);break
 }}}const a=(e,o)=>e.path.getPointAt(t.THREE.MathUtils.clamp(o/e.duration,0,1))}
 /* ระบบสร้างโมเดลเรือบรรทุกสินค้า 3 ตระกูล 5 แบบ สินค้าผ้าใบ แสง LED 5750K (โคม+ลำแสง+ผิวน้ำรวมแบบ Bounded Union) ความเฉื่อย และคลื่นประจำลำ */
 const centralTier=lodTier;
 /* ค่าคงที่เฉพาะเรือบรรทุกสินค้าที่ได้รับอนุมัติ เก็บไว้จุดเดียวไม่กระจายซ้ำ */
-const CARGO_CFG={colorHex:_LE.cargo.ledColorHex,waterOffset:_LE.cargo.waterOffset,targetHullLengths:1.6,spreadRad:_LE.cargo.spreadRad,hullLength:3.8,hullWidth:.68,speedMin:.6,speedSpan:.15,tauAccMin:3,tauAccSpan:2,tauDecMin:2,tauDecSpan:1,cpaHorizon:40,maxStarboardOff:2.8,shiftDist:40,flagTiltRad:.392699};
+const CARGO_CFG={colorHex:_LE.cargo.ledColorHex,waterOffset:_LE.cargo.waterOffset,targetHullLengths:1.6,spreadRad:_LE.cargo.spreadRad,hullLength:3.8,hullWidth:.68,speedMin:.6,speedSpan:.15,tauAccMin:3,tauAccSpan:2,tauDecMin:2,tauDecSpan:1,cpaHorizon:NAV_POLICY.cargoMotion.cpaHorizon,maxStarboardOff:NAV_POLICY.cargoMotion.maxStarboardOff,shiftDist:NAV_POLICY.cargoMotion.shiftDist,flagTiltRad:.392699};
 const CARGO_PRESETS=[
 {id:"traditional",family:"A",searchlights:3,crane:!1,balcony:!1,canopy:!1,lifebuoys:0,dish:!1,deck:[-.44,1.22],cargoW:.5,cargoX:0,roofY:.76,radar:[0,.76,-1.04],mast:[0,.22,-1.68],beacon:[.2,1.06,-1.36],lampsZ:-.55,lampsX:[-.21,0,.21]},
 {id:"crane",family:"A",searchlights:4,crane:!0,balcony:!1,canopy:!1,lifebuoys:0,dish:!0,deck:[-.48,1.22],cargoW:.4,cargoX:-.04,roofY:.76,radar:[0,.76,-1.06],mast:[0,.22,-1.68],beacon:[.2,1.06,-1.4],lampsZ:-.61,lampsX:[-.24,-.08,.08,.24]},
