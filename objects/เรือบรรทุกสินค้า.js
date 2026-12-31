@@ -1,4 +1,4 @@
-import{coreSpatial,lodTier}from"../core/เขตควบคุมพื้นที่.js";
+import{coreSpatial,coreRecovery,lodTier}from"../core/เขตควบคุมพื้นที่.js";
 import{LIGHTING_EFFECTS as _LE}from"../core/ระบบแสง.js";
 import{NAV_POLICY,sweptHullSafe as _coreSweptHullSafe,buildCertifiedCargoLanes as _coreBuildLanes,createNavTraffic as _coreCreateNavTraffic,integrateCargoSpeed as _integrateCargoSpeed,ensureCargoCorridor as _coreEnsureCorridor,isCargoCorridorReady as _coreCorridorReady,isCargoCorridorBroadSafe as _coreBroadSafe,ensureWaterWetMask as _coreEnsureWetMask}from"../core/ระบบเดินเรือ.js";
 /* การเดินเรือบรรทุกและหลีกเลี่ยงการชน — ส่งต่อการตัดสินใจจราจรและเกณฑ์ความปลอดภัยทั้งหมดให้ core/ระบบเดินเรือ.js */
@@ -82,13 +82,31 @@ const rxN=-_p2.z,rzN=_p2.x,cxN=_p0.x+rxN*offNext,czN=_p0.z+rzN*offNext;
 const ydN=Math.atan2(-latSlope,1),cN=Math.cos(ydN),sN=Math.sin(ydN);
 const fxN=_p2.x*cN-_p2.z*sN,fzN=_p2.x*sN+_p2.z*cN;
 const stepSafe=_coreCorridorReady(t)&&_coreSweptHullSafe(t,prevX,prevZ,_p4.x,_p4.z,cxN,czN,fxN,fzN,"cargo");
-if(!t.navTraffic.stepClear(cxN,czN,fxN,fzN)){cur=0;sNext=o.s;offNext=av.curOff;latSlope=0;nextDist=av.dist;nextState=av.state}
+let stepClr=t.navTraffic.stepClear(cxN,czN,fxN,fzN);
+if(!stepClr){cur=0;sNext=o.s;offNext=av.curOff;latSlope=0;nextDist=av.dist;nextState=av.state}
 else if(!stepSafe){
-if(Math.abs(av.curOff)>1e-4&&t.navTraffic.isTransitionSafe(o.path,o.s,o.dir,av.curOff,0,cm.shiftDist,tr.recoverHoldSpan)){
+if("RECOVER"===av.state){
+/* ขณะ RECOVER หากก้าวเบี่ยงกลับเลนไม่ผ่าน stepSafe ให้ตรวจก้าวตรงที่ระยะเบี่ยงเดิมก่อนเบรก เพื่อพ้นโค้งอย่างปลอดภัย */
+const cxS=_p0.x+rxN*av.curOff,czS=_p0.z+rzN*av.curOff;
+if(_coreCorridorReady(t)&&_coreSweptHullSafe(t,prevX,prevZ,_p4.x,_p4.z,cxS,czS,_p2.x,_p2.z,"cargo")&&t.navTraffic.stepClear(cxS,czS,_p2.x,_p2.z)){
+offNext=av.curOff,latSlope=0,nextDist=av.dist,nextState="RECOVER"
+}else{
+const brk=t.navTraffic.computeBrakingEnvelope(cur,ud.tauDec,ud.cargoFrac,e,0);
+cur=cur*Math.exp(-e/Math.max(cm.minTau,brk.tau)),sNext=o.s,offNext=av.curOff,latSlope=0,nextDist=av.dist,nextState=av.state
+}
+}else if(Math.abs(av.curOff)>1e-4&&t.navTraffic.isTransitionSafe(o.path,o.s,o.dir,av.curOff,0,cm.shiftDist,tr.recoverHoldSpan)){
 nextState="RECOVER",av.startOff=av.curOff,av.tgtOff=0,nextDist=0,av.lock=null,sNext=o.s,offNext=av.curOff,latSlope=0
 }else{
 const brk=t.navTraffic.computeBrakingEnvelope(cur,ud.tauDec,ud.cargoFrac,e,0);
 cur=cur*Math.exp(-e/Math.max(cm.minTau,brk.tau)),sNext=o.s,offNext=av.curOff,latSlope=0,nextDist=av.dist,nextState=av.state
+}
+}
+if(Math.abs(sNext-o.s)>1e-4){o._stuckSec=0;o._stuckReported=!1}
+else if(cur<=cm.stopThreshold&&!av.zoneId){
+o._stuckSec=(o._stuckSec||0)+e;
+if(o._stuckSec>8&&!o._stuckReported){
+o._stuckReported=!0;
+coreRecovery.report({domain:"cargo",actorId:o._navId,module:"เรือบรรทุกสินค้า",x:prevX,z:prevZ,state:av.state,reason:!stepClr?"FERRY_STEP_BLOCK":!stepSafe?"HULL_STEP_UNSAFE":(dec.zoneId||dec.reason||"ZERO_CAP"),gate:!stepClr?"stepClear":!stepSafe?"stepSafe":"planCargoTraffic",stuckSec:o._stuckSec,simTime:t.clock||0,action:"hold_safe",result:"waiting"});
 }
 }}
 o.curSpeed=cur,o.s=sNext,o.age+=e,av.curOff=offNext,av.state=nextState,av.dist=nextDist;
