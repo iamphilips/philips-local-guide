@@ -19,6 +19,21 @@ export const NAV_POLICY=_F({
  envelopes:_F({
   cargo:_F({hw:.629,bow:4.4935,stern:3.6765}),
   ferry:_F({hw:.3444,bow:1.92,stern:2.08})
+ }),
+ /* ค่าการเคลื่อนที่เดิมของเรือบรรทุกสินค้า (ย้ายมารวมศูนย์โดยคงค่าเดิมทุกตัว) */
+ cargoMotion:_F({
+  maxStarboardOff:2.8,
+  shiftDist:40,
+  cpaHorizon:40,
+  tauAccMin:3,
+  tauAccSpan:2,
+  tauAccDefault:4,
+  tauDecMin:2,
+  tauDecSpan:1,
+  tauDecDefault:2.5,
+  minTau:.1,
+  stopThreshold:.02,
+  loadFactor:.5
  })
 });
 
@@ -87,32 +102,93 @@ export function hullSafe(ctx,cx,cz,fx,fz,vesselClass="cargo",margin){
 }
 
 /* ตรวจกรอบกวาดผ่านต่อเนื่องด้วยรัศมีมุมเต็ม Math.hypot(max(bow,stern)+m, hw+m) ทั้งระยะเคลื่อนที่และการหมุนทุกช่วง <= 0.25 หน่วย */
+/* คำนวณส่วนต่างมุมที่สั้นที่สุดแบบต่อเนื่อง (-PI..PI) */
+export function wrapAngleDelta(cur,tgt){
+ if(!(Number.isFinite(cur)&&Number.isFinite(tgt)))return NaN;
+ return Math.atan2(Math.sin(tgt-cur),Math.cos(tgt-cur));
+}
+
+/* อินทิเกรตความเร็วและระยะทางจริงแบบ Exponential ของเรือบรรทุกสินค้า (ใช้สูตรและค่าเดิมทุกตัว) */
+export function integrateCargoSpeed(v0,target,dt,tauAcc,tauDec,cargoFrac){
+ const cm=NAV_POLICY.cargoMotion;
+ if(!(Number.isFinite(v0)&&Number.isFinite(target)&&Number.isFinite(dt)&&dt>0))return{v1:Number.isFinite(v0)?v0:0,dist:0,tau:cm.tauDecDefault,loadM:1,reversed:!1};
+ const cf=Number.isFinite(cargoFrac)?Math.max(0,Math.min(1,cargoFrac)):0;
+ const loadM=1+cm.loadFactor*cf;
+ const tAcc=Math.max(cm.minTau,(Number.isFinite(tauAcc)&&tauAcc>0?tauAcc:cm.tauAccDefault)*loadM);
+ const tDec=Math.max(cm.minTau,(Number.isFinite(tauDec)&&tauDec>0?tauDec:cm.tauDecDefault)*loadM);
+ const stepConst=(vi,vt,d,tau)=>{
+  const e=Math.exp(-d/tau);
+  let vf=vt+(vi-vt)*e;
+  const dist=vt*d+(vi-vt)*tau*(1-e);
+  if(vt===0&&Math.abs(vf)<cm.stopThreshold)vf=0;
+  return{v1:vf,dist,tau};
+ };
+ /* หากมีการกลับทิศความเร็ว ต้องเบรกลงถึงศูนย์ตามเกณฑ์ stopThreshold ก่อนเริ่มเร่งถอยหลัง */
+ if(v0*target<0){
+  const a0=Math.abs(v0);
+  if(a0<=cm.stopThreshold){
+   const r2=stepConst(0,target,dt,tAcc);
+   return{v1:r2.v1,dist:r2.dist,tau:tAcc,loadM,reversed:!0};
+  }
+  const tStop=tDec*Math.log(a0/cm.stopThreshold);
+  if(dt<=tStop){
+   const r1=stepConst(v0,0,dt,tDec);
+   return{v1:r1.v1,dist:r1.dist,tau:tDec,loadM,reversed:!1};
+  }
+  const r1=stepConst(v0,0,tStop,tDec);
+  const r2=stepConst(0,target,dt-tStop,tAcc);
+  return{v1:r2.v1,dist:r1.dist+r2.dist,tau:tAcc,loadM,reversed:!0};
+ }
+ const accel=Math.abs(target)>=Math.abs(v0)&&target!==0;
+ const tau=accel?tAcc:tDec;
+ const r=stepConst(v0,target,dt,tau);
+ return{v1:r.v1,dist:r.dist,tau,loadM,reversed:!1};
+}
+
 export function sweptHullSafe(ctx,x0,z0,fx0,fz0,x1,z1,fx1,fz1,vesselClass="cargo",margin){
- if(!ctx||!Number.isFinite(x0)||!Number.isFinite(z0)||!Number.isFinite(fx0)||!Number.isFinite(fz0)||!Number.isFinite(x1)||!Number.isFinite(z1)||!Number.isFinite(fx1)||!Number.isFinite(fz1))return!1;
+ if(!(Number.isFinite(x0)&&Number.isFinite(z0)&&Number.isFinite(fx0)&&Number.isFinite(fz0)&&Number.isFinite(x1)&&Number.isFinite(z1)&&Number.isFinite(fx1)&&Number.isFinite(fz1)))return!1;
  const l0=Math.hypot(fx0,fz0),l1=Math.hypot(fx1,fz1);
  if(!(Number.isFinite(l0)&&l0>1e-9&&Number.isFinite(l1)&&l1>1e-9))return!1;
- const ux0=fx0/l0,uz0=fz0/l0,ux1=fx1/l1,uz1=fz1/l1;
+ const u0x=fx0/l0,u0z=fz0/l0,u1x=fx1/l1,u1z=fz1/l1;
  const env=getVesselEnvelope(vesselClass);
- const m=margin??env.bankMargin??NAV_POLICY.bankMargin;
- if(!(Number.isFinite(m)&&m>=0&&Number.isFinite(env.hw)&&env.hw>0&&Number.isFinite(env.bow)&&env.bow>0&&Number.isFinite(env.stern)&&env.stern>0))return!1;
- if(!hullSafe(ctx,x0,z0,ux0,uz0,vesselClass,m))return!1;
- if(!hullSafe(ctx,x1,z1,ux1,uz1,vesselClass,m))return!1;
+ if(!env)return!1;
+ const m=margin===undefined?NAV_POLICY.bankMargin:margin;
+ if(!(Number.isFinite(m)&&m>=0))return!1;
  const transDist=Math.hypot(x1-x0,z1-z0);
- const a0=Math.atan2(ux0,uz0);
- let dAng=Math.atan2(ux1,uz1)-a0;
- while(dAng>Math.PI)dAng-=2*Math.PI;
- while(dAng<-Math.PI)dAng+=2*Math.PI;
+ const a0=Math.atan2(u0x,u0z),a1=Math.atan2(u1x,u1z);
+ const dAng=wrapAngleDelta(a0,a1);
+ /* รัศมีกวาดสูงสุดของการหมุนตัวเรือเต็มกรอบ (รวมระยะเผื่อตลิ่ง) */
  const rotRadius=Math.hypot(Math.max(env.bow,env.stern)+m,env.hw+m);
- const effDist=transDist+Math.abs(dAng)*rotRadius;
- const steps=Math.max(1,Math.ceil(effDist/NAV_POLICY.sweptStepUnits));
- for(let i=1;i<steps;i++){
-  const f=i/steps,mx=x0+(x1-x0)*f,mz=z0+(z1-z0)*f,ang=a0+dAng*f;
-  if(!hullSafe(ctx,mx,mz,Math.sin(ang),Math.cos(ang),vesselClass,m))return!1;
+ const totalArc=transDist+Math.abs(dAng)*rotRadius;
+ if(!(Number.isFinite(transDist)&&Number.isFinite(dAng)&&Number.isFinite(rotRadius)&&Number.isFinite(totalArc)))return!1;
+ const steps=Math.max(1,Math.ceil(totalArc/NAV_POLICY.sweptStepUnits));
+ if(!(Number.isFinite(steps)&&steps>=1&&steps<=20000))return!1;
+ /* ตรวจจุดเริ่มต้น จุดระหว่างทางทุกช่วง และจุดปลายทางเสมอ */
+ for(let k=0;k<=steps;k++){
+  const t=k/steps;
+  const x=x0+(x1-x0)*t,z=z0+(z1-z0)*t;
+  const ang=a0+dAng*t;
+  if(!hullSafe(ctx,x,z,Math.sin(ang),Math.cos(ang),vesselClass,m))return!1;
  }
  return!0;
 }
 
-/* ตรวจการซ้อนทับ OBB-SAT แบบ Fail-Closed (อินพุตไม่สมบูรณ์หรือเวกเตอร์ศูนย์ให้ถือว่าชน/ไม่ปลอดภัยเสมอ) */
+/* ตรวจการกวาดตัวเรือบนส่วนโค้งจริงทีละช่วงย่อย (ไม่ลัดเป็นเส้นตรง) พร้อมตรวจจุดสุดท้ายเสมอ */
+export function sweptCurvedPathSafe(ctx,samplePoseAt,t0,t1,vesselClass="cargo",margin,subSteps=4){
+ if(!ctx||"function"!=typeof samplePoseAt||!(Number.isFinite(t0)&&Number.isFinite(t1)))return!1;
+ const n=Math.max(1,Math.min(4096,Math.ceil(subSteps)));
+ let prev=samplePoseAt(t0);
+ if(!prev||!hullSafe(ctx,prev.x,prev.z,prev.fx,prev.fz,vesselClass,margin))return!1;
+ if(Math.abs(t1-t0)<=1e-9)return!0;
+ for(let k=1;k<=n;k++){
+  const tk=t0+(t1-t0)*(k/n);
+  const cur=samplePoseAt(tk);
+  if(!cur||!sweptHullSafe(ctx,prev.x,prev.z,prev.fx,prev.fz,cur.x,cur.z,cur.fx,cur.fz,vesselClass,margin))return!1;
+  prev=cur;
+ }
+ return!0;
+}
+
 export function obbOverlap(ax,az,afx,afz,aBow,aStern,aHw,bx,bz,bfx,bfz,bBow,bStern,bHw,extra){
  if(!(Number.isFinite(ax)&&Number.isFinite(az)&&Number.isFinite(afx)&&Number.isFinite(afz)&&Number.isFinite(aBow)&&Number.isFinite(aStern)&&Number.isFinite(aHw)&&Number.isFinite(bx)&&Number.isFinite(bz)&&Number.isFinite(bfx)&&Number.isFinite(bfz)&&Number.isFinite(bBow)&&Number.isFinite(bStern)&&Number.isFinite(bHw)&&Number.isFinite(extra)))return!0;
  if(!(aBow>0&&aStern>0&&aHw>0&&bBow>0&&bStern>0&&bHw>0&&extra>=0))return!0;
@@ -152,168 +228,229 @@ export function isInPontoonContactZone(x,z,port){
 }
 
 /* ตรวจการเร่งสถานะเชิงวิเคราะห์เรือสินค้าภายใต้ข้อจำกัดความปลอดภัย (ใช้ Snapshot สม่ำเสมอ + Swept Occupancy + ขอบเขตเส้นทางจริง + เรือที่ซ่อนอยู่) */
-export function applyCargoCatchUp(ctx,fleet,analyticDt,laneFrame){
+/* เลื่อนสถานะเรือบรรทุกสินค้าแบบ Analytic โดยใช้สูตรเคลื่อนที่เดียวกับเฟรมปกติและด่านความปลอดภัยเต็มรูป */
+export function applyCargoCatchUp(ctx,fleet,analyticDt,laneFrame,ferryFleet){
  if(!ctx||!fleet?.length||!Number.isFinite(analyticDt)||analyticDt<=0||!ctx._navCorridorMeta?.certified||"function"!=typeof laneFrame)return 0;
+ const nt=ctx.navTraffic;
+ if(nt?.isMappingInvalid?.())return 0;
  const dtCap=Math.min(analyticDt,NAV_POLICY.maxCatchUpSec);
- const envC=NAV_POLICY.envelopes.cargo,extra=NAV_POLICY.extraClearance,rl=ctx.runLength;
+ const envC=NAV_POLICY.envelopes.cargo,envF=NAV_POLICY.envelopes.ferry,extra=NAV_POLICY.extraClearance,rl=ctx.runLength;
  if(!(Number.isFinite(rl)&&rl>0))return 0;
  const pA=new ctx.THREE.Vector3,fA=new ctx.THREE.Vector3,pB=new ctx.THREE.Vector3,fB=new ctx.THREE.Vector3;
- /* สร้าง Snapshot ตำแหน่งและช่วงกวาดเชิงอนุรักษ์ของเรือที่ active ทุกลำ (รวมลำที่อยู่นอกกล้อง/ซ่อนอยู่) */
+ /* สร้าง Snapshot แบบ Immutable ของเรือสินค้าทุกตัวที่ active (รวมลำซ่อนกล้อง) */
  const snap=[];
  for(const u of fleet){
   if(!u||!u.active||!u.path||!Number.isFinite(u.s))continue;
-  const spd=Math.max(0,u.curSpeed??ctx.speed*.675);
+  const ud=u.g?.userData||{};
+  const v0=Math.max(0,u.curSpeed??ctx.speed*.675);
+  const tgt=Math.max(0,ud.targetSpeed??v0);
+  const ig=integrateCargoSpeed(v0,tgt,dtCap,ud.tauAcc,ud.tauDec,ud.cargoFrac);
   const off=u.av?u.av.curOff:0;
-  const s0=u.s,s1=Math.max(-rl,Math.min(rl,s0+u.dir*spd*dtCap));
+  const s0=u.s,s1=Math.max(-rl,Math.min(rl,s0+u.dir*ig.dist));
   const samples=[];
-  const dist=Math.abs(s1-s0),nSt=Math.max(1,Math.ceil(dist/2));
+  const dist=Math.abs(s1-s0),nSt=Math.max(1,Math.ceil(dist/1.5));
   for(let k=0;k<=nSt;k++){
    const sk=s0+(s1-s0)*(k/nSt);
    laneFrame(u.path,sk,u.dir,pB,fB);
    samples.push({s:sk,x:pB.x-fB.z*off,z:pB.z+fB.x*off,fx:fB.x,fz:fB.z});
   }
-  snap.push({vessel:u,dir:u.dir,s0,s1,off,spd,samples});
+  snap.push({vessel:u,dir:u.dir,s0,s1,off,v0,tgt,ud,samples});
+ }
+ /* Snapshot ตำแหน่งเรือข้ามฟากที่ active ทุกตัว (รวมลำซ่อนกล้อง) */
+ const ferrySnap=[];
+ const fList=Array.isArray(ferryFleet)?ferryFleet:(ctx.ferryFleet||[]);
+ for(const f of fList){
+  if(!f||!f.active)continue;
+  const fp=f.g?.position,fy=f.g?.rotation?.y;
+  if(!fp||!Number.isFinite(fp.x)||!Number.isFinite(fp.z)||!Number.isFinite(fy))continue;
+  ferrySnap.push({ferry:f,x:fp.x,z:fp.z,fx:Math.sin(fy),fz:Math.cos(fy)});
  }
  const accepted=new Map();
+ const commits=[];
  const excl=ctx._navCorridorMeta.exclusiveIntervals||[];
- const nLock=ctx.navTraffic?.getNarrowLock?.();
- const resMap=ctx.navTraffic?.reservations;
- let advanced=0;
+ const nLock=nt?.getNarrowLock?.();
+ const resMap=nt?.reservations;
  for(const item of snap){
-  const o=item.vessel;
-  if(item.spd<=1e-4)continue;
-  const maxTravel=item.spd*dtCap;
-  const stepN=Math.max(1,Math.ceil(maxTravel/NAV_POLICY.sweptStepUnits));
-  let safeS=item.s0,usedSteps=0;
-  laneFrame(o.path,safeS,o.dir,pA,fA);
-  let prevX=pA.x-fA.z*item.off,prevZ=pA.z+fA.x*item.off,prevFx=fA.x,prevFz=fA.z;
-  const mySweep=[{s:safeS,x:prevX,z:prevZ,fx:prevFx,fz:prevFz}];
-  const li=o.dir>0?0:1;
-  for(let k=1;k<=stepN;k++){
-   const sCand=Math.max(-rl,Math.min(rl,item.s0+o.dir*(maxTravel*(k/stepN))));
-   if(Math.abs(sCand-safeS)<1e-6)break;
-   laneFrame(o.path,sCand,o.dir,pA,fA);
-   const cx=pA.x-fA.z*item.off,cz=pA.z+fA.x*item.off,fx=fA.x,fz=fA.z;
-   /* 1. ตรวจกรอบตัวเรือกวาดผ่านต่อเนื่อง (Translation + Rotation + 15 จุดความลึก) */
-   if(!sweptHullSafe(ctx,prevX,prevZ,prevFx,prevFz,cx,cz,fx,fz,"cargo",NAV_POLICY.bankMargin))break;
-   /* 2. ตรวจ Exclusive Lock และช่วงช่องแคบที่สวนทางไม่ได้ */
-   let blocked=!1;
-   if(nLock&&nLock.owner&&nLock.owner!==o){
-    const dLock=(nLock.exitS-sCand)*o.dir;
-    if(dLock>-envC.bow-extra-4&&dLock<40)blocked=!0;
+  const u=item.vessel,dir=item.dir,s0=item.s0,off=item.off;
+  const distTotal=Math.abs(item.s1-s0);
+  if(distTotal<1e-6)continue;
+  let sMax=item.s1;
+  /* 1. ตรวจระยะตามหลังเรือทิศเดียวกัน (ทั้ง snapshot และ accepted) */
+  for(const other of snap){
+   if(other.vessel===u||other.dir!==dir)continue;
+   const oAcc=accepted.get(other.vessel);
+   const oS=oAcc?Math.min(other.s0*dir,oAcc.sEnd*dir)*dir:other.s0;
+   const gap=(oS-s0)*dir;
+   if(gap>0){
+    const minHeadway=envC.bow+envC.stern+extra+14;
+    const limS=oS-dir*minHeadway;
+    if((limS-sMax)*dir<0)sMax=limS;
    }
-   if(!blocked&&excl.length){
-    for(const iv of excl){
-     const r=li===0?iv.lane0:iv.lane1;
-     if(sCand>=r[0]&&sCand<=r[1]&&(!nLock||nLock.owner!==o)){blocked=!0;break}
-    }
-   }
-   /* 3. ตรวจพื้นที่จองเรือข้ามฟากที่ยังมีอยู่ */
-   if(!blocked&&resMap?.size){
-    for(const res of resMap.values()){
-     const sr=res.sRange?.[li];
-     if(!sr||!(sr.min<=sr.max))continue;
-     const entryS=o.dir>0?sr.min:sr.max;
-     const dEntry=(entryS-sCand)*o.dir;
-     if(dEntry<=envC.bow+extra+4&&(o.dir>0?sCand<=sr.max+envC.stern+extra:sCand>=sr.min-envC.stern-extra)){blocked=!0;break}
-    }
-   }
-   /* 4. ตรวจระยะห่างเรือทิศเดียวกัน + OBB สวนทางกับ Snapshot และ Sweeps ที่ยอมรับแล้ว */
-   if(!blocked){
-    for(const other of snap){
-     if(other.vessel===o)continue;
-     const otherList=accepted.get(other.vessel)||other.samples;
-     if(other.dir===o.dir){
-      const refS=accepted.has(other.vessel)?otherList[otherList.length-1].s:other.s0;
-      const gap=(refS-sCand)*o.dir;
-      if(gap>-envC.stern-envC.bow-extra&&gap<24){blocked=!0;break}
-     }else{
-      for(const os of otherList){
-       if(Math.hypot(os.x-cx,os.z-cz)>14)continue;
-       if(obbOverlap(cx,cz,fx,fz,envC.bow,envC.stern,envC.hw,os.x,os.z,os.fx,os.fz,envC.bow,envC.stern,envC.hw,extra)){blocked=!0;break}
-      }
-      if(blocked)break;
-     }
-    }
-   }
-   if(blocked)break;
-   safeS=sCand;prevX=cx;prevZ=cz;prevFx=fx;prevFz=fz;usedSteps=k;
-   if(k%4===0||k===stepN)mySweep.push({s:safeS,x:prevX,z:prevZ,fx:prevFx,fz:prevFz});
   }
-  accepted.set(o,mySweep);
-  if(usedSteps>0&&safeS!==item.s0){
-   o.s=safeS;
-   o.age=(o.age||0)+dtCap*(usedSteps/stepN);
-   /* อัปเดตตำแหน่ง ทิศทาง และจุดปลายการประมาณค่าร่วมกันอย่างสอดคล้องผ่าน placeBoat */
-   if("function"==typeof ctx.placeBoat){
-    const uNorm=ctx.THREE.MathUtils.clamp((o.s+rl)/(2*rl),0,1);
-    ctx.placeBoat(o.g,o.path,uNorm,o.dir);
-    if(Math.abs(item.off)>1e-4){
-     laneFrame(o.path,o.s,o.dir,pA,fA);
-     o.g.position.x+=-fA.z*item.off;o.g.position.z+=fA.x*item.off;
+  /* 2. ตรวจสิทธิ์ข้ามฟากที่ active */
+  if(resMap&&resMap.size){
+   const li=dir>0?0:1;
+   for(const res of resMap.values()){
+    const sr=res.sRange?.[li];
+    if(!sr)continue;
+    const entry=dir>0?sr[0]:sr[1],exit=dir>0?sr[1]:sr[0];
+    if((exit-s0)*dir<-envC.stern-extra)continue;
+    const stopS=entry-dir*(envC.bow+extra+4);
+    if((stopS-sMax)*dir<0)sMax=stopS;
+   }
+  }
+  /* 3. ตรวจช่วงเดินเรือทางเดียว (exclusiveIntervals) และสิทธิ์ล็อกส่วนกลาง */
+  for(const iv of excl){
+   const r=dir>0?iv.lane0:iv.lane1;
+   const entry=dir>0?r[0]:r[1],exit=dir>0?r[1]:r[0];
+   if((exit-s0)*dir<-envC.stern-extra)continue;
+   const inOrBefore=(entry-s0)*dir>-envC.stern;
+   if(!inOrBefore)continue;
+   const otherBusy=snap.some(o=>o.vessel!==u&&o.dir!==dir&&((o.dir>0?iv.lane0:iv.lane1)[0]-o.s0)*o.dir<envC.bow+20&&((o.dir>0?iv.lane0:iv.lane1)[1]-o.s0)*o.dir>-envC.stern-extra);
+   const lockedOther=nLock&&nLock.owner&&nLock.owner!==u&&nLock.owner.active;
+   if(lockedOther||otherBusy){
+    const stopS=entry-dir*(envC.bow+extra+4);
+    if((stopS-sMax)*dir<0)sMax=stopS;
+   }
+  }
+  if((sMax-s0)*dir<=1e-4)continue;
+  /* 4. เดินตรวจทีละช่วงย่อยตามโค้งจริงพร้อมตรวจความลึก + OBB เรือสวน + OBB เรือข้ามฟาก และเก็บจุดสุดท้ายที่ผ่าน */
+  const maxStep=.5;
+  const nSeg=Math.max(1,Math.ceil(Math.abs(sMax-s0)/maxStep));
+  let sAcc=s0,emClamp=!1;
+  laneFrame(u.path,s0,dir,pA,fA);
+  let px=pA.x-fA.z*off,pz=pA.z+fA.x*off,pfx=fA.x,pfz=fA.z;
+  const accSamples=[{s:s0,x:px,z:pz,fx:pfx,fz:pfz}];
+  for(let k=1;k<=nSeg;k++){
+   const sk=s0+(sMax-s0)*(k/nSeg);
+   if(Math.abs(sk)>=rl-1)break;
+   laneFrame(u.path,sk,dir,pA,fA);
+   const cx=pA.x-fA.z*off,cz=pA.z+fA.x*off,cfx=fA.x,cfz=fA.z;
+   if(!sweptHullSafe(ctx,px,pz,pfx,pfz,cx,cz,cfx,cfz,"cargo",NAV_POLICY.bankMargin)){emClamp=!0;break}
+   let hit=!1;
+   for(const other of snap){
+    if(other.vessel===u)continue;
+    const oList=accepted.get(other.vessel)?.samples||other.samples;
+    for(const os of oList){
+     if(obbOverlap(cx,cz,cfx,cfz,envC.bow,envC.stern,envC.hw,os.x,os.z,os.fx,os.fz,envC.bow,envC.stern,envC.hw,extra)){hit=!0;break}
+    }
+    if(hit)break;
+   }
+   if(!hit){
+    for(const fs of ferrySnap){
+     if(obbOverlap(cx,cz,cfx,cfz,envC.bow,envC.stern,envC.hw,fs.x,fs.z,fs.fx,fs.fz,envF.bow,envF.stern,envF.hw,extra)){hit=!0;break}
     }
    }
-   advanced++;
+   if(hit){emClamp=!0;break}
+   sAcc=sk;px=cx;pz=cz;pfx=cfx;pfz=cfz;
+   accSamples.push({s:sk,x:cx,z:cz,fx:cfx,fz:cfz});
+  }
+  accepted.set(u,{sEnd:sAcc,samples:accSamples});
+  if(Math.abs(sAcc-s0)>1e-4){
+   const frac=Math.max(0,Math.min(1,Math.abs(sAcc-s0)/Math.max(1e-6,distTotal)));
+   const igAcc=integrateCargoSpeed(item.v0,item.tgt,dtCap*frac,item.ud.tauAcc,item.ud.tauDec,item.ud.cargoFrac);
+   commits.push({u,sAcc,px,pz,pfx,pfz,v1:emClamp?Math.min(igAcc.v1,item.v0):igAcc.v1,emClamp});
   }
  }
- return advanced;
+ /* Commit ผลทั้งหมดพร้อมกันแบบ Atomic */
+ for(const c of commits){
+  c.u.s=c.sAcc;
+  c.u.curSpeed=c.v1;
+  c.u._navEmergencyClamp=c.emClamp;
+  if("function"==typeof ctx.placeBoat&&c.u.path?.samples){ctx.placeBoat(c.u.g,c.u.path,Math.max(0,Math.min(1,(c.sAcc+rl)/(2*rl))),c.u.dir)}if(c.u.g?.position){c.u.g.position.x=c.px;c.u.g.position.z=c.pz;if(c.u.g.rotation)c.u.g.rotation.y=Math.atan2(c.pfx,c.pfz)}
+ }
+ return commits.length;
 }
 
-/* ตรวจการเร่งสถานะเชิงวิเคราะห์เรือข้ามฟากตามพารามิเตอร์ f.path / f.elapsed จริง (ไม่ข้ามเฟส ไม่ปล่อยเข้าพื้นที่ขัดแย้งโดยเวลาอย่างเดียว และต่ออายุ Reservation จนท้ายเรือพ้นจริง) */
+/* เลื่อนสถานะเรือข้ามฟากแบบ Analytic โดยใช้ตำแหน่ง/ทิศทางจริงและด่านความปลอดภัยเต็มรูป */
 export function applyFerryCatchUp(ctx,fleet,analyticDt,samplePathFn){
- if(!ctx||!fleet?.length||!Number.isFinite(analyticDt)||analyticDt<=0)return 0;
+ if(!ctx||!fleet?.length||!Number.isFinite(analyticDt)||analyticDt<=0||!ctx._navCorridorMeta?.certified)return 0;
+ const nt=ctx.navTraffic;
+ if(nt?.isMappingInvalid?.())return 0;
  const dtCap=Math.min(analyticDt,NAV_POLICY.maxCatchUpSec);
  const envF=NAV_POLICY.envelopes.ferry,envC=NAV_POLICY.envelopes.cargo,extra=NAV_POLICY.extraClearance;
- const p0=new ctx.THREE.Vector3,p1=new ctx.THREE.Vector3,pT0=new ctx.THREE.Vector3,pT1=new ctx.THREE.Vector3;
- const activeCargo=(ctx.cargoFleet||[]).filter(c=>c&&c.active&&c.g?.position);
- let advanced=0;
+ const pTmp=new ctx.THREE.Vector3,pNext=new ctx.THREE.Vector3;
+ const activeCargo=(ctx.cargoFleet||[]).filter(c=>c&&c.active&&c.g?.position&&Number.isFinite(c.g.position.x)&&Number.isFinite(c.g.position.z));
+ const snap=[];
  for(const f of fleet){
-  if(!f||!f.active)continue;
-  f.age=(f.age||0)+dtCap;
-  if(f.n)f.walkTime=(f.walkTime||0)+dtCap;
-  if(f.retry>0)f.retry=Math.max(0,f.retry-dtCap);
-  /* ต่ออายุ Reservation ที่เรือข้ามฟากถือครองอยู่เสมอจนกว่าท้ายเรือจะพ้นพื้นที่ขัดแย้งจริง */
-  if(f._navId&&ctx.navTraffic?.reservations?.has(f._navId)){
-   const res=ctx.navTraffic.reservations.get(f._navId);
-   if(res)res.tEnd+=dtCap;
-  }
-  const moving="sail"===f.phase||"berth"===f.phase||"collect"===f.phase||"park"===f.phase||"north"===f.phase||"upstream"===f.phase||"return"===f.phase;
-  if(!moving||!f.path||!(f.duration>0)||"function"!=typeof samplePathFn)continue;
-  const maxEl=Math.min(f.duration-.05,(f.elapsed||0)+dtCap);
-  if(maxEl<=(f.elapsed||0)+1e-4)continue;
-  const spanDist=(f.path.length||10)*((maxEl-(f.elapsed||0))/f.duration);
-  const steps=Math.max(1,Math.ceil(spanDist/NAV_POLICY.sweptStepUnits));
-  let safeEl=f.elapsed||0,moved=!1;
-  samplePathFn(f,safeEl,p0);
-  let prevYaw=Number.isFinite(f.g?.rotation?.y)?f.g.rotation.y:0;
-  for(let k=1;k<=steps;k++){
-   const elCand=(f.elapsed||0)+(maxEl-(f.elapsed||0))*(k/steps);
-   samplePathFn(f,elCand,p1);
-   samplePathFn(f,Math.max(0,elCand-.05),pT0);
-   samplePathFn(f,Math.min(f.duration,elCand+.05),pT1);
-   let fx1=pT1.x-pT0.x,fz1=pT1.z-pT0.z;
-   const fl1=Math.hypot(fx1,fz1);
-   if(!(fl1>1e-6)){fx1=Math.sin(prevYaw);fz1=Math.cos(prevYaw)}else{fx1/=fl1;fz1/=fl1}
-   const inDock=(ctx.ports||[]).some(pt=>isInPontoonContactZone(p0.x,p0.z,pt)&&isInPontoonContactZone(p1.x,p1.z,pt));
-   const mUse=inDock?0:NAV_POLICY.bankMargin;
-   if(!sweptHullSafe(ctx,p0.x,p0.z,Math.sin(prevYaw),Math.cos(prevYaw),p1.x,p1.z,fx1,fz1,"ferry",mUse))break;
-   let hitCargo=!1;
+  if(!f||!f.active||!f.path||!Number.isFinite(f.elapsed)||!Number.isFinite(f.duration)||f.duration<=0)continue;
+  if(f.phase!=="sail"&&f.phase!=="north"&&f.phase!=="upstream"&&f.phase!=="return")continue;
+  const fp=f.g?.position,fy=f.g?.rotation?.y;
+  snap.push({f,t0:f.elapsed,tEnd:Math.min(f.duration-.05,f.elapsed+dtCap),x:fp?.x??0,z:fp?.z??0,fx:Number.isFinite(fy)?Math.sin(fy):0,fz:Number.isFinite(fy)?Math.cos(fy):1});
+ }
+ const accepted=new Map();
+ const commits=[];
+ for(const item of snap){
+  const f=item.f,t0=item.t0,tEnd=item.tEnd;
+  if(tEnd<=t0+1e-4)continue;
+  const nSeg=Math.max(1,Math.ceil((tEnd-t0)/.5));
+  const sampleAt=t=>{
+   if("function"==typeof samplePathFn){samplePathFn(f,t,pTmp);return{x:pTmp.x,z:pTmp.z}}
+   const pts=f.path.pts;
+   if(!pts?.length)return null;
+   const u=Math.max(0,Math.min(1,t/f.duration)),fi=u*(pts.length-1),i0=Math.min(pts.length-2,Math.floor(fi));
+   const a=pts[i0],b=pts[i0+1],fr=fi-i0;
+   return{x:a.x+(b.x-a.x)*fr,z:a.z+(b.z-a.z)*fr};
+  };
+  const p0=sampleAt(t0);
+  if(!p0)continue;
+  let px=p0.x,pz=p0.z,tAcc=t0,lastFx=item.fx,lastFz=item.fz;
+  const authPorts=[f.from,f.to].filter(Boolean);
+  const accSamples=[{x:px,z:pz,fx:lastFx,fz:lastFz}];
+  for(let k=1;k<=nSeg;k++){
+   const tk=t0+(tEnd-t0)*(k/nSeg);
+   const pk=sampleAt(tk);
+   if(!pk)break;
+   const dx=pk.x-px,dz=pk.z-pz,dl=Math.hypot(dx,dz);
+   if(dl<1e-6){tAcc=tk;continue}
+   const fx=dx/dl,fz=dz/dl;
+   const inContact=authPorts.some(pt=>isInPontoonContactZone(px,pz,pt)&&isInPontoonContactZone(pk.x,pk.z,pt));
+   const mUse=inContact?0:NAV_POLICY.bankMargin;
+   if(!sweptHullSafe(ctx,px,pz,lastFx,lastFz,pk.x,pk.z,fx,fz,"ferry",mUse))break;
+   let hit=!1;
    for(const c of activeCargo){
-    const cp=c.g.position,cy=c.g.rotation?.y||0;
-    if(Math.hypot(cp.x-p1.x,cp.z-p1.z)>14)continue;
-    if(obbOverlap(p1.x,p1.z,fx1,fz1,envF.bow,envF.stern,envF.hw,cp.x,cp.z,Math.sin(cy),Math.cos(cy),envC.bow,envC.stern,envC.hw,extra)){hitCargo=!0;break}
+    const cy=c.g.rotation?.y??0;
+    if(obbOverlap(pk.x,pk.z,fx,fz,envF.bow,envF.stern,envF.hw,c.g.position.x,c.g.position.z,Math.sin(cy),Math.cos(cy),envC.bow,envC.stern,envC.hw,extra)){hit=!0;break}
    }
-   if(hitCargo)break;
-   safeEl=elCand;p0.copy(p1);prevYaw=Math.atan2(fx1,fz1);moved=!0;
+   if(!hit){
+    for(const other of snap){
+     if(other.f===f)continue;
+     const oList=accepted.get(other.f)||[{x:other.x,z:other.z,fx:other.fx,fz:other.fz}];
+     for(const os of oList){
+      if(obbOverlap(pk.x,pk.z,fx,fz,envF.bow,envF.stern,envF.hw,os.x,os.z,os.fx,os.fz,envF.bow,envF.stern,envF.hw,extra)){hit=!0;break}
+     }
+     if(hit)break;
+    }
+   }
+   if(hit)break;
+   px=pk.x;pz=pk.z;lastFx=fx;lastFz=fz;tAcc=tk;
+   accSamples.push({x:px,z:pz,fx:lastFx,fz:lastFz});
   }
-  if(moved&&f.g?.position){
-   f.elapsed=safeEl;
-   f.g.position.set(p0.x,ctx.getWaterY()+.075,p0.z);
-   f.g.rotation.y=prevYaw;
-   advanced++;
+  accepted.set(f,accSamples);
+  if(tAcc>t0+1e-4)commits.push({f,tAcc,px,pz,lastFx,lastFz});
+ }
+ /* Commit ผลทั้งหมดพร้อมกันแบบ Atomic และคงสิทธิ์ข้ามฟากไว้จนกว่าท้ายเรือจะพ้นทางจริง */
+ for(const c of commits){
+  c.f.elapsed=c.tAcc;
+  if(c.f.g?.position){
+   c.f.g.position.x=c.px;
+   c.f.g.position.z=c.pz;
+   if(c.f.g.rotation)c.f.g.rotation.y=Math.atan2(c.lastFx,c.lastFz);
   }
  }
- return advanced;
+ return commits.length;
+}
+
+/* ธุรกรรม Catch-up ส่วนกลางรอบเดียวต่อช่วงเวลา: เลื่อนทั้งเรือสินค้าและเรือข้ามฟากพร้อมกันโดยไม่เลื่อนซ้ำซ้อน */
+export function runNavigationCatchUp(ctx,dtRaw,adapters={}){
+ const res=catchUpVesselVoyage(dtRaw,adapters.maxStep??.25);
+ if(!ctx||!res.catchUp||!(res.analyticAdvance>0))return{...res,cargoAdvanced:0,ferryAdvanced:0,skippedDuplicate:!1};
+ const token=adapters.token!==undefined?adapters.token:`${Math.round((ctx.clock||0)*1e3)}|${Math.round(dtRaw*1e3)}`;
+ if(ctx._navLastCatchUpToken===token)return{...res,cargoAdvanced:0,ferryAdvanced:0,skippedDuplicate:!0};
+ ctx._navLastCatchUpToken=token;
+ const cargoAdv="function"==typeof adapters.laneFrame?applyCargoCatchUp(ctx,adapters.cargoFleet||ctx.cargoFleet||[],res.analyticAdvance,adapters.laneFrame,adapters.ferryFleet||ctx.ferryFleet||[]):0;
+ const ferryAdv=applyFerryCatchUp(ctx,adapters.ferryFleet||ctx.ferryFleet||[],res.analyticAdvance,adapters.sampleFerryPath);
+ return{...res,cargoAdvanced:cargoAdv,ferryAdvanced:ferryAdv,skippedDuplicate:!1};
 }
 
 function _cacheKey(ctx){
@@ -395,107 +532,136 @@ function _scanSafeCargoBand(ctx,cx,cz,tx,tz){
 /* ด่านรับรองเส้นโค้ง Catmull-Rom ขั้นสุดท้าย: แบ่งช่วงตามความยาวเส้นโค้งจริง (<= 0.25 หน่วย) ตรวจ Swept Hull ต่อเนื่อง + ตรวจ Cross-Lane OBB ทุกคู่ที่ระยะใกล้กัน (รวมต่างสถานี sVal) ด้วย Spatial Broad-Phase */
 function _certifyFinalCurves(ctx,c0,c1){
  const rl=ctx.runLength,envC=NAV_POLICY.envelopes.cargo,mBank=NAV_POLICY.bankMargin,xClr=NAV_POLICY.extraClearance;
- const len0=c0.getLength(),len1=c1.getLength();
- if(!(Number.isFinite(len0)&&len0>1&&Number.isFinite(len1)&&len1>1))return{passed:!1,reason:"INVALID_CURVE_LENGTH"};
- const n0=Math.max(1,Math.ceil(len0/NAV_POLICY.sweptStepUnits));
- const n1=Math.max(1,Math.ceil(len1/NAV_POLICY.sweptStepUnits));
- const sampleLane=(curve,n,dir)=>{
+ const sampleCurve=curve=>{
+  const len=curve.getLength();
+  const n=Math.max(40,Math.ceil(len/NAV_POLICY.sweptStepUnits));
   const arr=[];
   for(let i=0;i<=n;i++){
-   const u=i/n,sVal=-rl+2*rl*u;
-   const p=curve.getPointAt(u),a=curve.getPointAt(Math.max(0,u-.002)),b=curve.getPointAt(Math.min(1,u+.002));
-   let fx=(b.x-a.x)*dir,fz=(b.z-a.z)*dir;const l=Math.hypot(fx,fz);
-   if(!(l>1e-9))return null;
-   arr.push({i,u,sVal,x:p.x,z:p.z,fx:fx/l,fz:fz/l});
+   const u=i/n,p=curve.getPointAt(u),t=curve.getTangentAt(u);
+   const tl=Math.hypot(t.x,t.z)||1;
+   arr.push({u,s:-rl+2*rl*u,x:p.x,z:p.z,fx:t.x/tl,fz:t.z/tl});
   }
-  return arr;
+  return{len,arr};
  };
- const s0=sampleLane(c0,n0,1),s1=sampleLane(c1,n1,-1);
- if(!s0||!s1)return{passed:!1,reason:"INVALID_TANGENT"};
+ const r0=sampleCurve(c0),r1=sampleCurve(c1);
+ const s0=r0.arr,s1=r1.arr;
+ /* 1. ตรวจความลึกและขอบตลิ่งทุกช่วงโค้งสุดท้าย (<= 0.25 หน่วย) */
  let depthFail0=0,depthFail1=0;
  if(!hullSafe(ctx,s0[0].x,s0[0].z,s0[0].fx,s0[0].fz,"cargo",mBank))depthFail0++;
  for(let i=1;i<s0.length;i++){
   if(!sweptHullSafe(ctx,s0[i-1].x,s0[i-1].z,s0[i-1].fx,s0[i-1].fz,s0[i].x,s0[i].z,s0[i].fx,s0[i].fz,"cargo",mBank))depthFail0++;
  }
- if(!hullSafe(ctx,s1[0].x,s1[0].z,s1[0].fx,s1[0].fz,"cargo",mBank))depthFail1++;
+ if(!hullSafe(ctx,s1[0].x,s1[0].z,-s1[0].fx,-s1[0].fz,"cargo",mBank))depthFail1++;
  for(let i=1;i<s1.length;i++){
-  if(!sweptHullSafe(ctx,s1[i-1].x,s1[i-1].z,s1[i-1].fx,s1[i-1].fz,s1[i].x,s1[i].z,s1[i].fx,s1[i].fz,"cargo",mBank))depthFail1++;
+  if(!sweptHullSafe(ctx,s1[i-1].x,s1[i-1].z,-s1[i-1].fx,-s1[i-1].fz,s1[i].x,s1[i].z,-s1[i].fx,-s1[i].fz,"cargo",mBank))depthFail1++;
  }
- /* Spatial Broad-Phase แบบตารางสำหรับตรวจ Cross-Lane OBB ทุกคู่ (รวมคู่ที่ sVal ไม่เท่ากันบนทางโค้ง) */
- const cellSz=12,expandR=Math.hypot(Math.max(envC.bow,envC.stern),envC.hw)+xClr*.5+.5;
- const grid=new Map();
- const addCell=(cx,cz,idx)=>{const k=cx+","+cz;let b=grid.get(k);if(!b){b=[];grid.set(k,b)}b.push(idx)};
+ /* 2. สร้าง Spatial Grid ตรวจคู่ขัดแย้ง OBB ข้ามเลนทั้งหมด (รวม sVal ไม่เท่ากัน) */
+ const cell=12,grid=new Map();
  for(let j=0;j<s1.length;j++){
-  const q=s1[j];
-  const x0=Math.floor((q.x-expandR)/cellSz),x1=Math.floor((q.x+expandR)/cellSz);
-  const z0=Math.floor((q.z-expandR)/cellSz),z1=Math.floor((q.z+expandR)/cellSz);
-  for(let gx=x0;gx<=x1;gx++)for(let gz=z0;gz<=z1;gz++)addCell(gx,gz,j);
+  const gx=Math.floor(s1[j].x/cell),gz=Math.floor(s1[j].z/cell);
+  const k=`${gx},${gz}`;
+  let b=grid.get(k);if(!b){b=[];grid.set(k,b)}
+  b.push(j);
  }
- let crossPairsChecked=0,conflictPairs=0;
- const conflicts0=[],conflicts1=[];
- const seen=new Int32Array(s1.length);
- let stamp=1;
+ const maxReach=2*Math.max(envC.bow,envC.stern)+xClr+1;
+ const maxReach2=maxReach*maxReach;
+ let crossPairsChecked=0;
+ const conflicts=[];
  for(let i=0;i<s0.length;i++){
-  const p=s0[i];stamp++;
-  const gx=Math.floor(p.x/cellSz),gz=Math.floor(p.z/cellSz);
+  const a=s0[i],gx=Math.floor(a.x/cell),gz=Math.floor(a.z/cell);
   for(let dx=-1;dx<=1;dx++)for(let dz=-1;dz<=1;dz++){
-   const bucket=grid.get((gx+dx)+","+(gz+dz));
+   const bucket=grid.get(`${gx+dx},${gz+dz}`);
    if(!bucket)continue;
-   for(let bi=0;bi<bucket.length;bi++){
-    const j=bucket[bi];
-    if(seen[j]===stamp)continue;
-    seen[j]=stamp;
-    const q=s1[j];
-    if(Math.hypot(p.x-q.x,p.z-q.z)>2*expandR)continue;
+   for(const j of bucket){
+    const b=s1[j],ddx=a.x-b.x,ddz=a.z-b.z;
+    if(ddx*ddx+ddz*ddz>maxReach2)continue;
     crossPairsChecked++;
-    if(obbOverlap(p.x,p.z,p.fx,p.fz,envC.bow,envC.stern,envC.hw,q.x,q.z,q.fx,q.fz,envC.bow,envC.stern,envC.hw,xClr)){
-     conflictPairs++;
-     conflicts0.push(p.sVal);
-     conflicts1.push(q.sVal);
+    if(obbOverlap(a.x,a.z,a.fx,a.fz,envC.bow,envC.stern,envC.hw,b.x,b.z,-b.fx,-b.fz,envC.bow,envC.stern,envC.hw,xClr)){
+     conflicts.push({i0:i,i1:j,s0:a.s,s1:b.s});
     }
    }
   }
  }
- /* รวมช่วงที่ขัดแย้งเป็น Exclusive Directional Intervals พร้อมระยะหัว-ท้ายเรือ */
- const mergeRanges=vals=>{
-  if(!vals.length)return[];
-  vals.sort((a,b)=>a-b);
-  const pad=envC.bow+envC.stern+xClr+2;
-  const out=[[Math.max(-rl,vals[0]-pad),Math.min(rl,vals[0]+pad)]];
-  for(let i=1;i<vals.length;i++){
-   const lo=Math.max(-rl,vals[i]-pad),hi=Math.min(rl,vals[i]+pad),last=out[out.length-1];
-   if(lo<=last[1])last[1]=Math.max(last[1],hi);
-   else out.push([lo,hi]);
+ /* 3. รวมคู่ขัดแย้งเป็น Connected Components จากความสัมพันธ์คู่จริง (ไม่ sort/zip แยกฝั่ง) */
+ const pad=envC.bow+xClr;
+ const comps=conflicts.map(c=>({l0a:c.s0-pad,l0b:c.s0+pad,l1a:c.s1-pad,l1b:c.s1+pad}));
+ let merged=!0;
+ while(merged){
+  merged=!1;
+  for(let i=0;i<comps.length;i++){
+   const A=comps[i];if(!A)continue;
+   for(let j=i+1;j<comps.length;j++){
+    const B=comps[j];if(!B)continue;
+    const ov0=A.l0a<=B.l0b&&B.l0a<=A.l0b;
+    const ov1=A.l1a<=B.l1b&&B.l1a<=A.l1b;
+    if(ov0||ov1){
+     A.l0a=Math.min(A.l0a,B.l0a);A.l0b=Math.max(A.l0b,B.l0b);
+     A.l1a=Math.min(A.l1a,B.l1a);A.l1b=Math.max(A.l1b,B.l1b);
+     comps[j]=null;merged=!0;
+    }
+   }
   }
-  return out;
- };
- const ex0=mergeRanges(conflicts0),ex1=mergeRanges(conflicts1);
- const exclusiveIntervals=[];
- for(let i=0;i<Math.max(ex0.length,ex1.length);i++){
-  const r0=ex0[i]||ex0[ex0.length-1],r1=ex1[i]||ex1[ex1.length-1];
-  if(r0&&r1)exclusiveIntervals.push({lane0:r0,lane1:r1});
  }
- /* ตรวจว่าหากมี Exclusive Interval ต้องมีพื้นที่รอปลอดภัยนอกช่วงขัดแย้ง (ไม่ล้นสุดปลายเส้นทางทั้งสองฝั่ง) */
+ const exclusiveIntervals=comps.filter(Boolean).sort((a,b)=>a.l0a-b.l0a).map((c,idx)=>({
+  id:`excl_${idx}`,
+  lane0:[Math.max(-rl,c.l0a),Math.min(rl,c.l0b)],
+  lane1:[Math.max(-rl,c.l1a),Math.min(rl,c.l1b)]
+ }));
+ /* 4. ตรวจซ้ำทุกคู่ขัดแย้งว่าทั้ง s0 และ s1 อยู่ใน exclusiveInterval เดียวกันจริง */
  let uncoveredConflicts=0;
- for(const iv of exclusiveIntervals){
-  const hasWait0=(iv.lane0[0]>-rl+12)||(iv.lane0[1]<rl-12);
-  const hasWait1=(iv.lane1[0]>-rl+12)||(iv.lane1[1]<rl-12);
-  if(!hasWait0||!hasWait1)uncoveredConflicts++;
+ for(const c of conflicts){
+  const covered=exclusiveIntervals.some(iv=>c.s0>=iv.lane0[0]&&c.s0<=iv.lane0[1]&&c.s1>=iv.lane1[0]&&c.s1<=iv.lane1[1]);
+  if(!covered)uncoveredConflicts++;
  }
- const passed=depthFail0===0&&depthFail1===0&&uncoveredConflicts===0;
+ /* 5. ตรวจจุดรอเข้าช่วงแคบฝั่งเข้าของทั้ง 2 เลนว่ามีท่าจอดที่ปลอดภัยและพ้นการกวาดของเลนสวนจริง */
+ const waitingPoseAudit=[];
+ let waitingSpaceFailures=0;
+ const findSafeWait=(laneArr,oppArr,oppRange,dir,entryS)=>{
+  const oppSlice=oppArr.filter(p=>p.s>=oppRange[0]&&p.s<=oppRange[1]);
+  for(let shift=0;shift<=36;shift+=1){
+   const sTry=entryS-dir*shift;
+   if(Math.abs(sTry)>=rl-2)break;
+   let best=laneArr[0],bestD=1e9;
+   for(const p of laneArr){const d=Math.abs(p.s-sTry);if(d<bestD){bestD=d;best=p}}
+   const fx=dir>0?best.fx:-best.fx,fz=dir>0?best.fz:-best.fz;
+   if(!hullSafe(ctx,best.x,best.z,fx,fz,"cargo",mBank))continue;
+   let hit=!1;
+   for(const op of oppSlice){
+    const ofx=dir>0?-op.fx:op.fx,ofz=dir>0?-op.fz:op.fz;
+    if(obbOverlap(best.x,best.z,fx,fz,envC.bow,envC.stern,envC.hw,op.x,op.z,ofx,ofz,envC.bow,envC.stern,envC.hw,xClr)){hit=!0;break}
+   }
+   if(!hit)return{ok:!0,s:+best.s.toFixed(3),x:+best.x.toFixed(3),z:+best.z.toFixed(3)};
+  }
+  return{ok:!1,s:+entryS.toFixed(3)};
+ };
+ for(const iv of exclusiveIntervals){
+  const w0=findSafeWait(s0,s1,iv.lane1,1,iv.lane0[0]-2);
+  const w1=findSafeWait(s1,s0,iv.lane0,-1,iv.lane1[1]+2);
+  iv.wait0=w0;iv.wait1=w1;
+  const ok=w0.ok&&w1.ok;
+  if(!ok)waitingSpaceFailures++;
+  waitingPoseAudit.push({id:iv.id,lane0Entry:w0,lane1Entry:w1,ok});
+ }
+ const passed=depthFail0===0&&depthFail1===0&&uncoveredConflicts===0&&waitingSpaceFailures===0;
  return{
+  certified:passed,
   passed,
-  samples0:s0.length,samples1:s1.length,
-  len0:+len0.toFixed(2),len1:+len1.toFixed(2),
-  depthFail0,depthFail1,
-  crossPairsChecked,conflictPairs,
+  samples0:s0.length,
+  samples1:s1.length,
+  len0:+r0.len.toFixed(2),
+  len1:+r1.len.toFixed(2),
+  depthFail0,
+  depthFail1,
+  crossPairsChecked,
+  conflictPairs:conflicts.length,
   uncoveredConflicts,
+  waitingSpaceFailures,
+  waitingPoseAudit,
   exclusiveIntervals,
-  simultaneousPassingFull:conflictPairs===0
+  simultaneousPassingFull:conflicts.length===0&&passed
  };
 }
 
-/* สร้างร่องน้ำสวนทางที่ผ่านการรับรองจากเรขาคณิตแม่น้ำจริง แบบ Fail-Closed (ไม่มีค่าสำรอง และรักษา Reservation เดิมขณะ Reconcile) */
 export function buildCertifiedCargoLanes(ctx){
  if(!ctx)return!1;
  const key=_cacheKey(ctx);
@@ -713,6 +879,22 @@ export function certifyPortWaitingPoints(ctx){
 }
 
 /* ตรวจรับรองเส้นทางเข้า-ออกท่าและเส้นทางพิเศษ (north/south) แบบ Fail-Closed โดยใช้เขตสัมผัสโป๊ะจริง (ไม่ใช้ข้อยกเว้น u<.18 / u>.78) */
+/* ตรวจรับรองเส้นทางเข้า-ออกท่าและเส้นทางพิเศษแบบระบุทิศทาง (Directed Route Certification) */
+export function isDirectedRouteCertified(ctx,fromPort,toPort,slot){
+ if(!ctx||!fromPort||!toPort||!Number.isInteger(slot)||slot<0)return!1;
+ if(toPort.waitSafe?.[slot]!==!0)return!1;
+ const dr=ctx._navDirectedRoutes;
+ if(!dr)return!1;
+ const key=`${fromPort.id}->${toPort.id}:${slot}`;
+ const appKey=`approach:${toPort.id}:${slot}`;
+ return dr.get(key)?.ok===!0&&dr.get(appKey)?.ok===!0;
+}
+
+export function isSpecialRouteCertified(ctx,port,dir){
+ if(!ctx||!port||(dir!=="north"&&dir!=="south"))return!1;
+ return port.specialSafe?.[dir]===!0&&port.specialAudit?.[dir]?.certified===!0;
+}
+
 export function certifyPortPaths(ctx){
  if(!ctx||!ctx.ports?.length)return[];
  const checkPathWater=(curve,authPorts)=>{
@@ -733,7 +915,6 @@ export function certifyPortPaths(ctx){
    const p0=pts[i-1],p1=pts[i];
    const[fx0,fz0]=tanAt(i-1),[fx1,fz1]=tanAt(i);
    const inContact=authPorts.some(pt=>isInPontoonContactZone(p0.x,p0.z,pt)&&isInPontoonContactZone(p1.x,p1.z,pt));
-   /* ในเขตสัมผัสโป๊ะที่ได้รับอนุญาต: ตรวจตัวเรือจริงเต็มลำ (margin = 0); นอกเขตโป๊ะ: คงระยะเผื่อตลิ่ง 0.9 เต็ม */
    const mUse=inContact?0:NAV_POLICY.bankMargin;
    if(!sweptHullSafe(ctx,p0.x,p0.z,fx0,fz0,p1.x,p1.z,fx1,fz1,"ferry",mUse)){
     return{ok:!1,reason:inContact?"DOCK_HULL_FAIL":"OPEN_SWEEP_FAIL",failIdx:i,x:+p1.x.toFixed(2),z:+p1.z.toFixed(2),segments:segs};
@@ -742,144 +923,324 @@ export function certifyPortPaths(ctx){
   }
   return{ok:!0,reason:null,segments:segs};
  };
- const out=[];
+ const directed=new Map(),directedList=[],out=[];
+ /* 1. ตรวจทุกเส้นทางมีทิศทาง (from -> to : slot) และ approach ของแต่ละท่า */
+ for(let pi=0;pi<ctx.ports.length;pi++){
+  const port=ctx.ports[pi];
+  if(!port.wait?.length)continue;
+  for(let wi=0;wi<port.wait.length;wi++){
+   const appRes=port.approaches?.[wi]?checkPathWater(port.approaches[wi],[port]):{ok:!1,reason:"MISSING_APPROACH",segments:0};
+   const appRec={type:"approach",port:port.id,slot:wi,...appRes};
+   directed.set(`approach:${port.id}:${wi}`,appRec);
+   directedList.push(appRec);
+  }
+  for(const other of ctx.ports){
+   if(other.dir===port.dir)continue;
+   const oList=port.routes?.get?.(other);
+   const slots=other.wait?.length||0;
+   for(let si=0;si<slots;si++){
+    const curve=oList?.[si];
+    const rRes=curve?checkPathWater(curve,[port,other]):{ok:!1,reason:"MISSING_ROUTE",segments:0};
+    const rec={type:"route",from:port.id,to:other.id,slot:si,...rRes};
+    directed.set(`${port.id}->${other.id}:${si}`,rec);
+    directedList.push(rec);
+   }
+  }
+ }
+ /* 2. สรุปสิทธิ์ของแต่ละช่องจอด (ต้องผ่าน pose + approach + เส้นทางขาเข้าทั้งหมด + มีเส้นทางขาออกที่รับรองอย่างน้อย 1 เส้น) */
  for(let pi=0;pi<ctx.ports.length;pi++){
   const port=ctx.ports[pi];
   if(!port.wait?.length)continue;
   if(!Array.isArray(port.waitSafe))port.waitSafe=port.wait.map(()=>!1);
+  let anyCertifiedOutbound=!1,allOutboundOk=!0,outFail=null;
+  for(const other of ctx.ports){
+   if(other.dir===port.dir)continue;
+   for(let si=0;si<(other.wait?.length||0);si++){
+    const rec=directed.get(`${port.id}->${other.id}:${si}`);
+    if(rec?.ok)anyCertifiedOutbound=!0;
+    else{allOutboundOk=!1;if(!outFail)outFail=rec}
+   }
+  }
   for(let wi=0;wi<port.wait.length;wi++){
    const poseCertified=port.waitSafe[wi]===!0;
-   const appRes=port.approaches?.[wi]?checkPathWater(port.approaches[wi],[port]):{ok:!1,reason:"MISSING_APPROACH"};
-   /* ตรวจเส้นทางขาเข้าที่จำเป็นทั้งหมดจากท่าฝั่งตรงข้าม (หากเส้นทางหายถือว่าไม่ผ่าน) */
+   const appRec=directed.get(`approach:${port.id}:${wi}`)||{ok:!1,reason:"MISSING_APPROACH"};
    let routeOk=!0,routeFail=null,reqRoutes=0;
    for(const other of ctx.ports){
     if(other.dir===port.dir)continue;
     reqRoutes++;
-    const rCurve=other.routes?.get?.(port)?.[wi];
-    const rRes=rCurve?checkPathWater(rCurve,[other,port]):{ok:!1,reason:"MISSING_INBOUND_ROUTE"};
-    if(!rRes.ok){routeOk=!1;routeFail=rRes;break}
+    const inRec=directed.get(`${other.id}->${port.id}:${wi}`);
+    if(!inRec?.ok){routeOk=!1;routeFail=inRec||{ok:!1,reason:"MISSING_INBOUND_ROUTE"};break}
    }
-   /* ตรวจเส้นทางขาออกที่จำเป็นทั้งหมดจากท่านี้สู่ท่าฝั่งตรงข้าม */
-   let outRouteOk=!0,outRouteFail=null;
-   for(const other of ctx.ports){
-    if(other.dir===port.dir)continue;
-    const oList=port.routes?.get?.(other);
-    if(!oList?.length){outRouteOk=!1;outRouteFail={ok:!1,reason:"MISSING_OUTBOUND_ROUTE"};break}
-    for(const oCurve of oList){
-     const oRes=checkPathWater(oCurve,[port,other]);
-     if(!oRes.ok){outRouteOk=!1;outRouteFail=oRes;break}
-    }
-    if(!outRouteOk)break;
-   }
-   const finalSafe=poseCertified&&appRes.ok&&routeOk&&reqRoutes>0;
+   const finalSafe=poseCertified&&appRec.ok&&routeOk&&reqRoutes>0&&anyCertifiedOutbound;
    port.waitSafe[wi]=finalSafe;
-   out.push({port:pi,slot:wi,poseCertified,approachOk:appRes.ok,approachFail:appRes.ok?null:appRes,routeOk,routeFail,outRouteOk,outRouteFail,reqRoutes,waitSafe:finalSafe});
+   out.push({
+    port:pi,slot:wi,poseCertified,
+    approachOk:appRec.ok,approachFail:appRec.ok?null:appRec,
+    routeOk,routeFail,
+    anyCertifiedOutbound,allOutboundOk,outRouteFail:outFail,
+    reqRoutes,waitSafe:finalSafe
+   });
   }
-  /* ตรวจรับรองเส้นทางพิเศษ (north / south) แยกอิสระสำหรับท่าที่มีเส้นทางพิเศษ */
+  /* 3. ตรวจเส้นทางพิเศษ (north / south) แยกทุกช่วงอย่างเข้มงวด */
   port.specialSafe={north:!1,south:!1};
-  if(port.north&&port.upstream&&port.back?.length){
-   const n1=checkPathWater(port.north,[port]);
-   const n2=checkPathWater(port.upstream,[]);
-   const n3=port.back.every(b=>checkPathWater(b,[port]).ok);
+  port.specialAudit={};
+  if(port.north||port.upstream||port.back?.length){
+   const n1=port.north?checkPathWater(port.north,[port]):{ok:!1,reason:"MISSING_NORTH"};
+   const n2=port.upstream?checkPathWater(port.upstream,[]):{ok:!1,reason:"MISSING_UPSTREAM"};
+   const backRes=(port.back||[]).map((b,bi)=>({slot:bi,...checkPathWater(b,[port])}));
+   const n3=backRes.length>0&&backRes.every(r=>r.ok);
    port.specialSafe.north=n1.ok&&n2.ok&&n3;
-   port.specialAudit=port.specialAudit||{};
-   port.specialAudit.north={north:n1,upstream:n2,backOk:n3,certified:port.specialSafe.north};
+   port.specialAudit.north={north:n1,upstream:n2,back:backRes,backOk:n3,certified:port.specialSafe.north};
   }
-  if(port.southRoute&&port.southInbound&&port.southBack?.length){
-   const s1=checkPathWater(port.southRoute,[port]);
-   const s2=checkPathWater(port.southInbound,[]);
-   const s3=port.southBack.every(b=>checkPathWater(b,[port]).ok);
+  if(port.southRoute||port.southInbound||port.southBack?.length){
+   const s1=port.southRoute?checkPathWater(port.southRoute,[port]):{ok:!1,reason:"MISSING_SOUTH"};
+   const s2=port.southInbound?checkPathWater(port.southInbound,[]):{ok:!1,reason:"MISSING_SOUTH_INBOUND"};
+   const backRes=(port.southBack||[]).map((b,bi)=>({slot:bi,...checkPathWater(b,[port])}));
+   const s3=backRes.length>0&&backRes.every(r=>r.ok);
    port.specialSafe.south=s1.ok&&s2.ok&&s3;
-   port.specialAudit=port.specialAudit||{};
-   port.specialAudit.south={southRoute:s1,southInbound:s2,southBackOk:s3,certified:port.specialSafe.south};
+   port.specialAudit.south={southRoute:s1,southInbound:s2,southBack:backRes,southBackOk:s3,certified:port.specialSafe.south};
   }
  }
+ ctx._navDirectedRoutes=directed;
+ ctx._navDirectedRouteAudit=directedList;
  ctx._navPortPathAudit=out;
  return out;
 }
 
-/* สร้างตัวประสานงานจราจรทางน้ำส่วนกลาง (navTraffic) — ล็อกวงจรชีวิต Reservation ด้วยตำแหน่งตัวเรือจริงทุกมุม (แยกจาก render visibility) */
 export function createNavTraffic(ctx,deps){
- const envC=NAV_POLICY.envelopes.cargo,envF=NAV_POLICY.envelopes.ferry;
  const _resMap=new Map();
- let _navSeq=1,_narrowLock=null,_mappingInvalid=!1;
- const _p3=new ctx.THREE.Vector3,_p4=new ctx.THREE.Vector3;
+ const _zones=new Map();
+ const envC=NAV_POLICY.envelopes.cargo,envF=NAV_POLICY.envelopes.ferry,extra=NAV_POLICY.extraClearance;
+ let _navSeq=1,_narrowLock=null,_mappingInvalid=!1,_queueSeq=1;
 
- /* ตรวจการพ้นพื้นที่ขัดแย้งจากตำแหน่งตัวเรือจริง (ศูนย์กลาง + หัว + ท้าย + 4 มุมตัวเรือ) ห้ามใช้ !f.g.visible เป็นหลักฐานว่าพ้นทาง */
+ /* ตรวจการพ้นทางเชิงกายภาพของตัวเรือเต็มกรอบ (สุ่มหนาแน่นทั่วลำ + SAT OBB กับทั้ง 2 เลน ไม่พึ่งแค่ 7 จุดหรือ visible) */
  const _isFerryPhysicallyClear=f=>{
   if(!f)return!0;
-  /* ปล่อยได้เฉพาะเมื่อเรือถูกถอดออกจากการจำลองแล้วเท่านั้น (ไม่ดู render visibility) */
   if(!f.active)return!0;
   if(_mappingInvalid||!ctx.cargoLanes?.length||!ctx._navCorridorMeta?.certified)return!1;
   const fPos=f.g?.position,fYaw=f.g?.rotation?.y;
   if(!fPos||!Number.isFinite(fPos.x)||!Number.isFinite(fPos.z)||!Number.isFinite(fYaw))return!1;
   const ffx=Math.sin(fYaw),ffz=Math.cos(fYaw),rx=-ffz,rz=ffx;
-  const pts=[
-   [fPos.x,fPos.z],
-   [fPos.x+ffx*envF.bow,fPos.z+ffz*envF.bow],
-   [fPos.x-ffx*envF.stern,fPos.z-ffz*envF.stern],
-   [fPos.x+ffx*envF.bow+rx*envF.hw,fPos.z+ffz*envF.bow+rz*envF.hw],
-   [fPos.x+ffx*envF.bow-rx*envF.hw,fPos.z+ffz*envF.bow-rz*envF.hw],
-   [fPos.x-ffx*envF.stern+rx*envF.hw,fPos.z-ffz*envF.stern+rz*envF.hw],
-   [fPos.x-ffx*envF.stern-rx*envF.hw,fPos.z-ffz*envF.stern-rz*envF.hw]
-  ];
-  const clearDist=envC.hw+NAV_POLICY.extraClearance+deps.maxStarboardOff+1.5;
+  const clearDist=envC.hw+extra+deps.maxStarboardOff+1.5;
+  /* สุ่มจุดรอบตัวเรือและแกนกลางทุก <= 0.5 หน่วย */
+  const pts=[];
+  const lenSteps=Math.max(4,Math.ceil((envF.bow+envF.stern)/.5));
+  for(let k=0;k<=lenSteps;k++){
+   const along=-envF.stern+(envF.bow+envF.stern)*(k/lenSteps);
+   const bx=fPos.x+ffx*along,bz=fPos.z+ffz*along;
+   pts.push([bx,bz],[bx+rx*envF.hw,bz+rz*envF.hw],[bx-rx*envF.hw,bz-rz*envF.hw]);
+  }
+  const pOut=new ctx.THREE.Vector3,fOut=new ctx.THREE.Vector3;
   for(let li=0;li<2;li++){
    const lane=ctx.cargoLanes[li],dir=0===li?1:-1;
    for(const[px,pz]of pts){
     const pr=deps.projectS(lane,dir,px,pz);
-    /* Fail-Closed: หาก projectS ล้มเหลวให้ถือว่ายังไม่พ้นทาง */
-    if(!pr||!Number.isFinite(pr.dist)||pr.dist<=clearDist)return!1;
+    if(!pr||!Number.isFinite(pr.dist)||!Number.isFinite(pr.s)||pr.dist<=clearDist)return!1;
+   }
+   /* ตรวจ SAT OBB ซ้ำกับจุดใกล้สุดบนเลนสินค้า */
+   const prC=deps.projectS(lane,dir,fPos.x,fPos.z);
+   if(!prC||!Number.isFinite(prC.s))return!1;
+   if("function"==typeof deps.laneFrame){
+    deps.laneFrame(lane,prC.s,dir,pOut,fOut);
+    if(obbOverlap(fPos.x,fPos.z,ffx,ffz,envF.bow,envF.stern,envF.hw,pOut.x,pOut.z,fOut.x,fOut.z,envC.bow,envC.stern,envC.hw+deps.maxStarboardOff,extra))return!1;
    }
   }
   return!0;
  };
 
- const _reconcile=()=>{
-  if(!ctx.cargoLanes?.length||!ctx._navCorridorMeta?.certified)return;
-  _mappingInvalid=!1;
-  const padLat=envC.hw+Math.max(envF.bow,envF.stern)+NAV_POLICY.extraClearance+deps.maxStarboardOff+1.2;
-  for(const[id,res]of _resMap){
-   const f=res.ferry;
-   if(!f||!f.active){_resMap.delete(id);continue}
-   if(res.pendingRelease&&_isFerryPhysicallyClear(f)){_resMap.delete(id);continue}
-   /* ฉาย sRange ใหม่บนร่องน้ำที่เพิ่งสร้าง และผนวกรวมช่วงเดิมหากยังไม่พ้นทาง */
-   if(res.pts?.length){
-    const nextRange=[{min:1/0,max:-1/0},{min:1/0,max:-1/0}];
-    for(let i=0;i<res.pts.length;i+=2){
-     for(let li=0;li<2;li++){
-      const pr=deps.projectS(ctx.cargoLanes[li],0===li?1:-1,res.pts[i],res.pts[i+1]);
-      if(pr&&pr.dist<=padLat){
-       if(pr.s<nextRange[li].min)nextRange[li].min=pr.s;
-       if(pr.s>nextRange[li].max)nextRange[li].max=pr.s;
-      }
-     }
+ /* คำนวณช่วง sRange ใหม่จากรายการพิกัดโลกที่เก็บรักษาไว้ทั้งหมด (Union worldGeoms) */
+ const _projectWorldGeoms=(worldGeoms)=>{
+  if(!ctx.cargoLanes?.length||!ctx._navCorridorMeta?.certified||!worldGeoms?.length)return{ok:!1,sRange:[null,null],touched:!1};
+  const padLat=envC.hw+envF.hw+extra+deps.maxStarboardOff+1.5;
+  const sRange=[null,null];
+  let touched=!1,projFail=!1;
+  for(let li=0;li<2;li++){
+   const lane=ctx.cargoLanes[li],dir=0===li?1:-1;
+   let sMin=1e9,sMax=-1e9;
+   for(const pts of worldGeoms){
+    for(let i=0;i<pts.length;i+=2){
+     const pr=deps.projectS(lane,dir,pts[i],pts[i+1]);
+     if(!pr||!Number.isFinite(pr.dist)||!Number.isFinite(pr.s)){projFail=!0;continue}
+     if(pr.dist<padLat){sMin=Math.min(sMin,pr.s);sMax=Math.max(sMax,pr.s)}
     }
-    res.sRange=nextRange;
+   }
+   if(sMin<=sMax){sRange[li]=[sMin-envC.bow-envF.bow-extra,sMax+envC.stern+envF.stern+extra];touched=!0}
+  }
+  return{ok:!projFail&&touched,projFail,touched,sRange};
+ };
+
+ /* ปรับปรุงพิกัดช่วงสิทธิ์และล็อกช่องแคบใหม่ทั้งหมดจากพิกัดโลกหลังสร้างร่องน้ำใหม่ (ห้ามใช้ค่าสถานีเดิมซ้ำ) */
+ const _reconcile=()=>{
+  if(!ctx.cargoLanes?.length||!ctx._navCorridorMeta?.certified){_mappingInvalid=!0;return!1}
+  let allResolved=!0;
+  /* 1. Reproject สิทธิ์ข้ามฟากที่ยังมีอยู่จาก worldGeoms เดิมทั้งหมด */
+  for(const[id,res]of _resMap){
+   if(!res.ferry||!res.ferry.active){_resMap.delete(id);continue}
+   const proj=_projectWorldGeoms(res.worldGeoms);
+   if(!proj.ok){
+    /* Fail-Closed: หาก reproject ไม่สำเร็จขณะเรือยัง active ให้คง mappingInvalid = true เพื่อกันการเข้าพื้นที่ขัดแย้ง */
+    res.sRange=[null,null];
+    res.unresolved=!0;
+    allResolved=!1;
+   }else{
+    res.sRange=proj.sRange;
+    res.unresolved=!1;
    }
   }
+  /* 2. Reproject narrowLock จาก exitWorldPos เดิมหากมีเจ้าของที่ยัง active */
+  if(_narrowLock){
+   const own=_narrowLock.owner;
+   if(!own||!own.active){
+    _narrowLock=null;
+   }else if(_narrowLock.exitWorldPos){
+    const li=own.dir>0?0:1;
+    const pr=deps.projectS(ctx.cargoLanes[li],own.dir,_narrowLock.exitWorldPos.x,_narrowLock.exitWorldPos.z);
+    if(!pr||!Number.isFinite(pr.s)){
+     allResolved=!1;
+    }else{
+     _narrowLock.exitS=pr.s;
+    }
+   }else{
+    /* ไม่มีพิกัดโลกให้ reproject -> Fail-Closed */
+    allResolved=!1;
+   }
+  }
+  _mappingInvalid=!allResolved;
+  return allResolved;
+ };
+
+ /* ระบบจัดลำดับสิทธิ์และคิวส่วนกลางสำหรับพื้นที่ขัดแย้ง (5 ลำดับสิทธิ์ + Bounded Batch Fairness) */
+ const _getZone=zoneId=>{
+  let z=_zones.get(zoneId);
+  if(!z){z={id:zoneId,owner:null,committed:!1,waiters:new Map(),fairnessWave:0,activeBatchWave:0};_zones.set(zoneId,z)}
+  return z;
+ };
+
+ const _computePriorityMetrics=req=>{
+  const env=getVesselEnvelope(req.vesselClass||"cargo")||envC;
+  const certOff=Number.isFinite(req.certifiedOffset)?Math.abs(req.certifiedOffset):0;
+  return{
+   effLat:env.hw+certOff+extra,
+   fullLen:env.bow+env.stern
+  };
+ };
+
+ const _compareWaiters=(a,b,activeBatchWave)=>{
+  /* ลำดับ 5 (Bounded Batch Fairness): หลังเจ้าของเดิมพ้นทาง ให้สิทธิ์เรือที่รออยู่ก่อนแล้วใน wave ปัจจุบันก่อนเรือที่มาใหม่ */
+  const aInBatch=activeBatchWave>0&&a.wave<=activeBatchWave;
+  const bInBatch=activeBatchWave>0&&b.wave<=activeBatchWave;
+  if(aInBatch!==bInBatch)return aInBatch?-1:1;
+  if(aInBatch&&bInBatch&&a.seq!==b.seq)return a.seq-b.seq;
+  /* ลำดับ 2: กรอบพื้นที่กวาดด้านข้างใหญ่กว่า (รวม certified offset + clearance) */
+  if(Math.abs(b.effLat-a.effLat)>1e-6)return b.effLat-a.effLat;
+  /* ลำดับ 3: ความยาวตัวเรือรวมใหญ่กว่า */
+  if(Math.abs(b.fullLen-a.fullLen)>1e-6)return b.fullLen-a.fullLen;
+  /* ลำดับ 4: ลำดับการเข้าคิวก่อน (FIFO) แล้วจึงใช้ stable vessel ID */
+  if(a.seq!==b.seq)return a.seq-b.seq;
+  return String(a.vesselId).localeCompare(String(b.vesselId));
+ };
+
+ const _requestZone=(zoneId,req)=>{
+  if(!zoneId||!req||req.vesselId==null)return null;
+  const z=_getZone(zoneId);
+  const id=req.vesselId;
+  const existing=z.waiters.get(id);
+  const m=_computePriorityMetrics(req);
+  if(existing){
+   existing.effLat=m.effLat;
+   existing.fullLen=m.fullLen;
+   existing.exitAvailable=req.exitAvailable!==!1;
+   existing.eligible=req.eligible!==!1;
+   existing.vessel=req.vessel??existing.vessel;
+   return existing;
+  }
+  const entry={
+   vesselId:id,
+   vessel:req.vessel||null,
+   vesselClass:req.vesselClass||"cargo",
+   effLat:m.effLat,
+   fullLen:m.fullLen,
+   seq:_queueSeq++,
+   reqClock:Number.isFinite(req.clock)?req.clock:(ctx.clock||0),
+   wave:z.fairnessWave+1,
+   exitAvailable:req.exitAvailable!==!1,
+   eligible:req.eligible!==!1
+  };
+  z.waiters.set(id,entry);
+  return entry;
+ };
+
+ const _evaluateZone=zoneId=>{
+  const z=_getZone(zoneId);
+  if(_mappingInvalid)return{granted:null,reason:"MAPPING_INVALID",owner:z.owner,committed:z.committed};
+  /* ลำดับ 1: เรือที่เข้าพื้นที่ขัดแย้งไปแล้ว (committed) ต้องผ่านพ้นไปก่อนเสมอ ห้ามยึดสิทธิ์กลางคัน */
+  if(z.owner&&z.committed)return{granted:z.owner.vesselId,reason:"COMMITTED_OCCUPANT",owner:z.owner,committed:!0};
+  const candidates=[];
+  for(const w of z.waiters.values()){
+   if(w.eligible&&w.exitAvailable)candidates.push(w);
+  }
+  if(!candidates.length)return{granted:null,reason:z.waiters.size?"EXIT_OR_ELIGIBILITY_BLOCKED":"EMPTY",owner:null,committed:!1};
+  candidates.sort((a,b)=>_compareWaiters(a,b,z.activeBatchWave));
+  const winner=candidates[0];
+  z.owner=winner;
+  return{granted:winner.vesselId,reason:z.activeBatchWave>0&&winner.wave<=z.activeBatchWave?"FAIRNESS_BATCH_GRANT":"PRIORITY_GRANT",owner:winner,committed:z.committed};
+ };
+
+ const _commitZone=(zoneId,vesselId)=>{
+  const z=_getZone(zoneId);
+  if(!z.owner||z.owner.vesselId!==vesselId)return!1;
+  z.committed=!0;
+  return!0;
+ };
+
+ const _releaseZone=(zoneId,vesselId)=>{
+  const z=_getZone(zoneId);
+  z.waiters.delete(vesselId);
+  if(z.owner&&z.owner.vesselId===vesselId){
+   z.owner=null;
+   z.committed=!1;
+   /* เมื่อเจ้าของสิทธิ์เดิมพ้นทาง เปิด Fairness Batch Wave ให้เรือที่รออยู่ก่อนแล้วทั้งหมดได้รับสิทธิ์ก่อนเรือที่มาใหม่ */
+   z.fairnessWave++;
+   if(z.waiters.size>0){
+    for(const w of z.waiters.values())w.wave=Math.min(w.wave,z.fairnessWave);
+    z.activeBatchWave=z.fairnessWave;
+   }else{
+    z.activeBatchWave=0;
+   }
+  }
+  return!0;
  };
 
  return{
-  EXTRA_CLR:NAV_POLICY.extraClearance,
-  HW:envC.hw,HBOW:envC.bow,HSTERN:envC.stern,
-  FHW:envF.hw,FBOW:envF.bow,FSTERN:envF.stern,
-  FHL:Math.max(envF.bow,envF.stern),
-  INITIAL_HORIZON_SEC:NAV_POLICY.initialDecisionHorizonSec,
+  reservations:_resMap,
+  zones:_zones,
   predictCargo:deps.predictCargo,
-  obbOverlap,
-  computeDecisionHorizon,
-  isFerryPhysicallyClear:_isFerryPhysicallyClear,
-  isMappingInvalid:()=>_mappingInvalid,
-  markMappingInvalid:()=>{_mappingInvalid=!0},
-  reconcile:_reconcile,
+  projectS:deps.projectS,
+  laneFrame:deps.laneFrame,
+  policy:NAV_POLICY,
+  depthAt:(x,z)=>sampleDepthWorld(ctx,x,z),
   hullSafe:(cx,cz,fx,fz,cls="cargo",m)=>hullSafe(ctx,cx,cz,fx,fz,cls,m),
   sweptHullSafe:(x0,z0,fx0,fz0,x1,z1,fx1,fz1,cls="cargo",m)=>sweptHullSafe(ctx,x0,z0,fx0,fz0,x1,z1,fx1,fz1,cls,m),
-  reservations:_resMap,
+  isFerryPhysicallyClear:_isFerryPhysicallyClear,
+  isMappingInvalid:()=>_mappingInvalid,
   getNarrowLock:()=>_narrowLock,
-  setNarrowLock:v=>{_narrowLock=v},
+  setNarrowLock:v=>{
+   if(v&&v.owner&&!v.exitWorldPos&&Number.isFinite(v.exitS)&&ctx.cargoLanes?.length&&"function"==typeof deps.laneFrame){
+    const li=v.owner.dir>0?0:1,pW=new ctx.THREE.Vector3,fW=new ctx.THREE.Vector3;
+    deps.laneFrame(ctx.cargoLanes[li],v.exitS,v.owner.dir,pW,fW);
+    v.exitWorldPos={x:pW.x,z:pW.z};
+   }
+   _narrowLock=v;
+  },
+  requestZone:_requestZone,
+  evaluateZone:_evaluateZone,
+  commitZone:_commitZone,
+  releaseZone:_releaseZone,
+  getZoneState:zoneId=>{
+   const z=_getZone(zoneId);
+   return{id:z.id,ownerId:z.owner?.vesselId??null,committed:z.committed,waiterCount:z.waiters.size,activeBatchWave:z.activeBatchWave};
+  },
   nextId:()=>_navSeq++,
-  /* clearAll สงวนไว้เฉพาะการตรวจสอบ: คงสิทธิ์เรือที่ยังไม่พ้นทางจริงไว้เสมอ */
   clearAll:()=>{
    for(const[id,res]of _resMap){
     if(_isFerryPhysicallyClear(res.ferry))_resMap.delete(id);
@@ -887,93 +1248,72 @@ export function createNavTraffic(ctx,deps){
    }
    if(_narrowLock&&(!_narrowLock.owner||!_narrowLock.owner.active))_narrowLock=null;
   },
-  release:f=>{
-   if(!f||!f._navId)return;
-   const res=_resMap.get(f._navId);
-   if(!res)return;
-   if(_isFerryPhysicallyClear(f))_resMap.delete(f._navId);
-   else res.pendingRelease=!0;
-  },
-  reserve:(f,pts,dur,tDelay=0)=>{
-   if(!f||!pts||!pts.length)return;
-   if(!f._navId)f._navId=_navSeq++;
-   const prev=_resMap.get(f._navId);
+  markMappingInvalid:()=>{_mappingInvalid=!0},
+  reconcile:_reconcile,
+  reserve:(ferry,pts,duration,delay=0)=>{
+   if(!ferry._navId)ferry._navId=_navSeq++;
+   const prev=_resMap.get(ferry._navId);
    if(_mappingInvalid||!ctx.cargoLanes?.length||!ctx._navCorridorMeta?.certified){
-    if(prev)prev.pendingRelease=!0;
-    return;
+    if(prev&&!_isFerryPhysicallyClear(ferry)){prev.pendingRelease=!0;return prev}
+    return null;
    }
-   const sRange=[{min:1/0,max:-1/0},{min:1/0,max:-1/0}];
-   const padLat=envC.hw+Math.max(envF.bow,envF.stern)+NAV_POLICY.extraClearance+deps.maxStarboardOff+1.2;
-   let touches=!1;
-   for(let i=0;i<pts.length;i+=2){
-    const px=pts[i],pz=pts[i+1];
-    for(let li=0;li<2;li++){
-     const pr=deps.projectS(ctx.cargoLanes[li],0===li?1:-1,px,pz);
-     if(pr&&pr.dist<=padLat){touches=!0;if(pr.s<sRange[li].min)sRange[li].min=pr.s;if(pr.s>sRange[li].max)sRange[li].max=pr.s}
-    }
-   }
-   if(!touches){
-    /* ห้ามลบ Reservation เดิมในสาขา no-touch หากยังไม่ยืนยันว่าเรือพ้นพื้นที่ขัดแย้งจริง */
-    if(prev){
-     if(_isFerryPhysicallyClear(f))_resMap.delete(f._navId);
-     else prev.pendingRelease=!0;
-    }
-    return;
-   }
-   /* ห้ามเขียนทับพื้นที่เดิมด้วยช่วงที่แคบกว่าจนกว่าพื้นที่เดิมจะพ้นจริง */
-   if(prev&&!_isFerryPhysicallyClear(f)){
-    for(let li=0;li<2;li++){
-     if(prev.sRange?.[li]?.min<=prev.sRange?.[li]?.max){
-      sRange[li].min=Math.min(sRange[li].min,prev.sRange[li].min);
-      sRange[li].max=Math.max(sRange[li].max,prev.sRange[li].max);
-     }
-    }
+   const ptsCopy=pts?Float64Array.from(pts):null;
+   const worldGeoms=prev?.worldGeoms?prev.worldGeoms.slice():[];
+   if(ptsCopy&&ptsCopy.length>=2)worldGeoms.push(ptsCopy);
+   const proj=_projectWorldGeoms(worldGeoms);
+   if(!proj.touched){
+    if(prev&&!_isFerryPhysicallyClear(ferry)){prev.pendingRelease=!0;return prev}
+    _resMap.delete(ferry._navId);
+    return null;
    }
    const now=ctx.clock||0;
-   const horizonPad=Math.max(4,computeDecisionHorizon(ctx.speed||.8,3,dur,NAV_POLICY.rates.tier0)-dur);
-   _resMap.set(f._navId,{id:f._navId,ferry:f,phase:f.phase,tStart:now+tDelay,tEnd:now+tDelay+dur+horizonPad,pendingRelease:!1,sRange,pts,dur});
+   const sRange=proj.sRange;
+   if(prev&&!_isFerryPhysicallyClear(ferry)){
+    for(let li=0;li<2;li++){
+     if(prev.sRange?.[li]&&sRange[li])sRange[li]=[Math.min(prev.sRange[li][0],sRange[li][0]),Math.max(prev.sRange[li][1],sRange[li][1])];
+     else if(prev.sRange?.[li]&&!sRange[li])sRange[li]=prev.sRange[li];
+    }
+   }
+   const obj={ferry,id:ferry._navId,worldGeoms,pts:ptsCopy,tStart:now+delay,tEnd:now+delay+duration+4,sRange,pendingRelease:!1,unresolved:!!proj.projFail};
+   _resMap.set(ferry._navId,obj);
+   return obj;
+  },
+  release:ferry=>{
+   if(!ferry||!ferry._navId)return;
+   const res=_resMap.get(ferry._navId);
+   if(!res)return;
+   if(_isFerryPhysicallyClear(ferry))_resMap.delete(ferry._navId);
+   else res.pendingRelease=!0;
   },
   cargoYieldCap:(c,baseCap)=>{
    if(_mappingInvalid)return 0;
-   if(!_resMap.size)return baseCap;
-   const li=c.dir>0?0:1,now=ctx.clock||0,vCur=c.curSpeed??ctx.speed;
-   const ud=c.g.userData,loadM=1+.5*Math.max(0,Math.min(1,ud.cargoFrac??0)),tauDec=(ud.tauDec??2.5)*loadM;
-   const horizon=computeDecisionHorizon(vCur,tauDec,0,NAV_POLICY.rates.tier0);
-   const stopDist=Math.max(vCur*tauDec+envC.bow+NAV_POLICY.extraClearance+2.5,vCur*horizon*.75);
-   let outCap=baseCap;
+   const now=ctx.clock||0;
+   let cap=baseCap;
+   const ud=c.g.userData,loadM=1+NAV_POLICY.cargoMotion.loadFactor*Math.max(0,Math.min(1,ud.cargoFrac??0)),tauDec=(ud.tauDec??NAV_POLICY.cargoMotion.tauDecDefault)*loadM;
+   const curV=c.curSpeed??baseCap,brakeD=curV*tauDec+5;
+   const li=c.dir>0?0:1;
    for(const[id,res]of _resMap){
     const f=res.ferry;
-    const clearNow=_isFerryPhysicallyClear(f);
     if(!f||!f.active){_resMap.delete(id);continue}
-    if(res.pendingRelease&&clearNow){_resMap.delete(id);continue}
-    /* เวลาหมดอายุ (now > tEnd) ทำหน้าที่กระตุ้นการประเมินซ้ำเท่านั้น ไม่ปล่อยสิทธิ์จนกว่าท้ายเรือจะพ้นจริง */
-    if(now>res.tEnd){
-     const nonCross="idle"===f.phase||"away"===f.phase||"board"===f.phase||"unload"===f.phase||"rest"===f.phase;
-     if(clearNow&&(res.pendingRelease||nonCross)){_resMap.delete(id);continue}
-     res.tEnd=now+4;
+    if(res.unresolved){cap=0;continue}
+    if(res.pendingRelease||now>res.tEnd){
+     if(_isFerryPhysicallyClear(f)){_resMap.delete(id);continue}
+     res.tEnd=Math.max(res.tEnd,now+NAV_POLICY.initialDecisionHorizonSec);
     }
-    const sr=res.sRange[li];
-    if(!(sr.min<=sr.max))continue;
-    const fPos=f.g.position,fYaw=f.g.rotation.y,ffx=Math.sin(fYaw),ffz=Math.cos(fYaw);
-    deps.laneFrame(c.path,c.s,c.dir,_p3,_p4);
-    const curOff=c.av?c.av.curOff:0;
-    const cx=_p3.x-_p4.z*curOff,cz=_p3.z+_p4.x*curOff;
-    const prF=deps.projectS(c.path,c.dir,fPos.x,fPos.z);
-    const entryS=c.dir>0?sr.min:sr.max,exitS=c.dir>0?sr.max:sr.min;
+    if(!res.sRange[li])continue;
+    const[sMin,sMax]=res.sRange[li];
+    const entryS=c.dir>0?sMin:sMax,exitS=c.dir>0?sMax:sMin;
     const distToEntry=(entryS-c.s)*c.dir,distToExit=(exitS-c.s)*c.dir;
-    if(distToExit<-envC.stern-NAV_POLICY.extraClearance)continue;
-    if(prF&&prF.dist>envC.hw+Math.max(envF.bow,envF.stern)+NAV_POLICY.extraClearance+deps.maxStarboardOff+1.5&&distToEntry<0)continue;
-    if(obbOverlap(cx,cz,_p4.x,_p4.z,envC.bow,envC.stern,envC.hw,fPos.x,fPos.z,ffx,ffz,envF.bow,envF.stern,envF.hw,NAV_POLICY.extraClearance+1.2)){
-     outCap=0;break;
-    }
-    if(distToEntry>-envC.bow-NAV_POLICY.extraClearance&&distToEntry<stopDist+14){
-     const safeGap=Math.max(0,distToEntry-envC.bow-NAV_POLICY.extraClearance-1.5);
-     const ratio=Math.min(1,safeGap/Math.max(4,stopDist));
-     outCap=Math.min(outCap,baseCap*ratio*ratio);
-     if(safeGap<2.2)outCap=0;
+    if(distToExit<-envC.stern-extra)continue;
+    const horizon=computeDecisionHorizon(curV,tauDec,Math.max(0,res.tEnd-now),1);
+    const tArr=curV>.05?Math.max(0,distToEntry)/curV:999;
+    const activeNow=now+tArr>=res.tStart-horizon&&now<=res.tEnd;
+    if(activeNow&&distToEntry>-envC.bow-2&&distToEntry<brakeD+18){
+     if(distToEntry<=3)cap=0;
+     else cap=Math.min(cap,baseCap*Math.max(0,(distToEntry-3)/(brakeD+15)));
     }
    }
-   return outCap;
+   return cap;
   }
  };
 }
