@@ -1,3 +1,4 @@
+import{LIGHTING_LANDMARKS as _LL}from"../core/ระบบแสง.js";
 export default function buildChangNguMonument(cx,baseY,cz,R,{THREE,clearGroup,monumentGroup,monumentGlowPts,matMonument,matMonumentOrb,monumentLight,hoverables,dtx,ROUNDABOUT_COORD}){
   clearGroup(monumentGroup);monumentGlowPts.length=0;
   const pos=[],col=[],orbPos=[],cTmp=new THREE.Color(),m4=new THREE.Matrix4(),qTmp=new THREE.Quaternion(),vTmp=new THREE.Vector3(),sTmp=new THREE.Vector3(),eTmp=new THREE.Euler();
@@ -93,7 +94,7 @@ export default function buildChangNguMonument(cx,baseY,cz,R,{THREE,clearGroup,mo
     }
     pushGeo(new THREE.ConeGeometry(.032*R,.09*R,4),C_WHITE,px,.94*R,pz);
     orbPos.push([px,.66*R,pz,.048*R]);
-    monumentGlowPts.push({x:cx+px,y:baseY+.66*R,z:cz+pz,r:.52*R});
+    monumentGlowPts.push({x:cx+px,y:baseY+.66*R,z:cz+pz,r:_LL.changNguLight.glowRadiusOuter*R});
   }
 
   /* 4. ฐานกลมรับขดงู + ลำตัวงูขด 3 ชั้น + ปลายหาง (Low-Poly) */
@@ -153,7 +154,7 @@ export default function buildChangNguMonument(cx,baseY,cz,R,{THREE,clearGroup,mo
   pushGeo(new THREE.CylinderGeometry(.12*R,.095*R,.05*R,8),C_WHITE,0,1.85*R,0);
   const spirePts=[[.06,1.86],[.112,1.94],[.106,2.03],[.068,2.14],[.025,2.23],[.002,2.29]].map(([rr,yy])=>new THREE.Vector2(rr*R,yy*R));
   pushGeo(new THREE.LatheGeometry(spirePts,10),C_WHITE);
-  monumentGlowPts.push({x:cx,y:baseY+2.04*R,z:cz,r:.42*R});
+  monumentGlowPts.push({x:cx,y:baseY+2.04*R,z:cz,r:_LL.changNguLight.glowRadiusSpire*R});
 
   /* รวมเมชหลักเป็น 1 Draw Call */
   const gMain=new THREE.BufferGeometry();
