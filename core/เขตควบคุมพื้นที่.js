@@ -226,3 +226,72 @@ export function pierHumanRate(port,distanceSq){
  if(distanceSq<900)return group?near:mid;
  return distanceSq<2500&&group?mid:far;
 }
+
+/* ระบบกู้คืนภาวะติดขัดส่วนกลางแบบ Event-Driven ใช้ร่วมกันทุกประเภทออบเจ็กต์เคลื่อนที่ (ไม่เพิ่ม Timer/Loop) */
+export function createRecoveryCore(maxLog=128){
+ const obstructions=new Map(),logMap=new Map(),logList=[];
+ const prune=now=>{
+  if(!Number.isFinite(now))return;
+  for(const[k,o]of obstructions)if(o.expiresAt<=now)obstructions.delete(k);
+ };
+ function report(ev){
+  if(!ev||!ev.domain||!ev.reason)return null;
+  const now=Number.isFinite(ev.simTime)?ev.simTime:coreScheduler.clock.simTime;
+  prune(now);
+  const key=[ev.domain,ev.module||"",ev.reason,ev.gate||"",ev.obstructionKey||""].join("|");
+  let rec=logMap.get(key);
+  if(rec){
+   rec.count++;rec.lastSimTime=now;rec.lastActorId=ev.actorId??rec.lastActorId;
+   rec.lastState=ev.state||rec.lastState;rec.lastAction=ev.action||rec.lastAction;
+   rec.lastResult=ev.result||rec.lastResult;rec.maxStuckSec=Math.max(rec.maxStuckSec,Number(ev.stuckSec)||0);
+   if(Number.isFinite(ev.x)&&Number.isFinite(ev.z)){rec.x=+ev.x.toFixed(3);rec.z=+ev.z.toFixed(3)}
+  }else{
+   rec={
+    key,domain:ev.domain,module:ev.module||"",reason:ev.reason,gate:ev.gate||"",
+    obstructionKey:ev.obstructionKey||null,count:1,firstSimTime:now,lastSimTime:now,
+    lastActorId:ev.actorId??null,lastState:ev.state||"",lastAction:ev.action||"",
+    lastResult:ev.result||"",maxStuckSec:Number(ev.stuckSec)||0,
+    x:Number.isFinite(ev.x)?+ev.x.toFixed(3):null,z:Number.isFinite(ev.z)?+ev.z.toFixed(3):null
+   };
+   logMap.set(key,rec);logList.push(rec);
+   if(logList.length>maxLog){const old=logList.shift();if(old)logMap.delete(old.key)}
+  }
+  if(ev.obstructionKey&&Number(ev.obstructionTtl)>0){
+   const prev=obstructions.get(ev.obstructionKey);
+   const ttl=Math.max(1,Number(ev.obstructionTtl));
+   obstructions.set(ev.obstructionKey,{
+    key:ev.obstructionKey,domain:ev.domain,
+    x:Number.isFinite(ev.x)?ev.x:prev?.x??0,z:Number.isFinite(ev.z)?ev.z:prev?.z??0,
+    r:Number.isFinite(ev.obstructionRadius)?ev.obstructionRadius:prev?.r??.5,
+    reason:ev.reason,gate:ev.gate||"",reportedAt:now,expiresAt:now+ttl,
+    hits:(prev?.hits||0)+1
+   });
+  }
+  return rec;
+ }
+ function hasObstruction(key,now=coreScheduler.clock.simTime){
+  if(!key)return!1;
+  const o=obstructions.get(key);
+  if(!o)return!1;
+  if(Number.isFinite(now)&&o.expiresAt<=now){obstructions.delete(key);return!1}
+  return!0;
+ }
+ function isNearObstruction(domain,x,z,now=coreScheduler.clock.simTime){
+  if(!obstructions.size||!Number.isFinite(x)||!Number.isFinite(z))return null;
+  for(const[k,o]of obstructions){
+   if(Number.isFinite(now)&&o.expiresAt<=now){obstructions.delete(k);continue}
+   if(domain&&o.domain!==domain)continue;
+   if((o.x-x)**2+(o.z-z)**2<=o.r*o.r)return o;
+  }
+  return null;
+ }
+ function clearObstruction(key){return key?obstructions.delete(key):!1}
+ function clearAll(){obstructions.clear();logMap.clear();logList.length=0}
+ return{
+  report,hasObstruction,isNearObstruction,clearObstruction,clearAll,
+  getLog:()=>logList.map(r=>({...r})),
+  getObstructions:(now=coreScheduler.clock.simTime)=>{prune(now);return Array.from(obstructions.values(),o=>({...o}))},
+  stats:()=>({logEntries:logList.length,activeObstructions:obstructions.size})
+ };
+}
+export const coreRecovery=createRecoveryCore();

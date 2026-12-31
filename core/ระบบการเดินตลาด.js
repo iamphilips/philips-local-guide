@@ -1,4 +1,4 @@
-import{CORE_POLICY,coreSpatial,createHumanClock,humanElapsed,stepHumanTime}from"./เขตควบคุมพื้นที่.js";
+import{CORE_POLICY,coreSpatial,coreRecovery,createHumanClock,humanElapsed,stepHumanTime}from"./เขตควบคุมพื้นที่.js";
 import{HUMAN_STRIDE,createHumanPose,evalMarketHumanPose,marketSample,MARKET_TIMING,BALL_PIT_MOTION,bpDeformCap}from"./ระบบแอนิเมชั่น.js";
 import{registerBalloonZone}from"./ระบบลูกโป่ง.js";
 import{humans,agent,activate,cancel,think,talk,talkGroup,lineUp,marketQueueIndex,beginMarketVisit,leaveMarketLine,level,smoothTurn,crowdBudget,HUMAN_BODY_ENVELOPE,getHumanPoseEnvelope,humanObbSignedDist,humanSegment,sweptHumanObbClear}from"./ระบบผู้คน.js";
@@ -789,9 +789,11 @@ function warmStart(n){
  metrics.preloaded=total-n;
 }
 function release(v){
+ const li=locks.indexOf(v);if(li>=0)locks.splice(li,1);
  removePedSpatial(v);clearStop(v);activate(v.ag,false);v.gateState="INACTIVE";v.alpha=0;v.speed=0;
+ v.turning=false;v.cross=0;v.stuckT=0;v._recoveryFade=false;v._recoveryReported=false;
  v.route=null;v.groupMembers=null;v.itinerary=null;v.targetStall=null;v.ag.alpha=0;v.ag.pos.set(0,0,0);
- metrics[v.originGate+"Exits"]++;v.originGate=null;
+ if(v.originGate)metrics[v.originGate+"Exits"]++;v.originGate=null;
 }
 function stop(v,a){
  if(a.act!=="watch"||!ballPit)return;
@@ -855,34 +857,56 @@ function advance(v,dt,opening){
  const accelStep=(v.speed+dt*.75)*dt;
  const step=Math.min(remaining,pace*dt,v.stuckT>.45?Math.max(accelStep,pace*dt*.5):accelStep);
  let ns=v.s+step*dir,nl=lane(ns,dir),cross=v.cross;
+ /* ล้างสิทธิ์ค้างใน locks จากตัวละครที่ไม่ active หรือไม่ได้กำลังเลี้ยวแล้ว */
+ for(let li=locks.length-1;li>=0;li--){
+  const r=locks[li];
+  if(!r||!r.ag?.active||!r.turning||!r.route)locks.splice(li,1);
+ }
+ /* กรณีตัวขวางต้นเหตุถูกอนุมัติเข้าโหมด Fade Out คืนพูลอย่างนุ่มนวล */
+ if(v._recoveryFade){
+  v.speed=0;v.alpha=Math.max(0,v.alpha-dt*FADE_RATE);
+  if(v.alpha<=.01){v._commitRelease=!0}
+  return;
+ }
  if(!v.leg&&!v.turning&&dir*(g.bend-v.s)<=step){
-  /* จองทั้งทางข้ามและช่องรับฝั่งตรงข้ามก่อนเลี้ยว ป้องกันการปิดทางสวน */
-  let blocked=false;
-  for(const r of locks)if(r.route.turn==="cross"&&Math.abs(r.route.bend-g.bend)<.65){blocked=true;break}
-  for(let k=2;g.turn==="cross"&&k<=4&&!blocked;k++){
-   const at=g.bend+dir*k*.075;
-   locate(at,lane(at,dir),aux);
-   const front=occupiedBy(null,aux.x,aux.z,.145);
-   if(front&&front.kind==="visitor"&&dir*(front.s-v.s)>0)blocked=true;
+  const crossObsKey=g.turn==="cross"?"walk:"+marketId+":cross:"+Math.round(g.bend*10):null;
+  if(crossObsKey&&g.fallback&&coreRecovery.hasObstruction(crossObsKey,simTime)){
+   v.route=g.fallback;v.stuckT=0;metrics.replanCount++;
+  }else{
+   /* จองทั้งทางข้ามและช่องรับฝั่งตรงข้ามก่อนเลี้ยว ป้องกันการปิดทางสวน */
+   let blocked=false;
+   for(const r of locks)if(r.route?.turn==="cross"&&Math.abs(r.route.bend-g.bend)<.65){blocked=true;break}
+   for(let k=2;g.turn==="cross"&&k<=4&&!blocked;k++){
+    const at=g.bend+dir*k*.075;
+    locate(at,lane(at,dir),aux);
+    const front=occupiedBy(null,aux.x,aux.z,.145);
+    if(front&&front.kind==="visitor"&&dir*(front.s-v.s)>0)blocked=true;
+   }
+   for(let i=-2;g.turn==="cross"&&i<=2&&!blocked;i++){
+    const at=g.bend-dir*i*.115;
+    locate(at,lane(at,-dir),aux);const body=occupiedBy(null,aux.x,aux.z,.17);if(body&&body!==v)blocked=true;
+   }
+   if(g.turn==="cross")for(const u of ordered){
+    if(u!==v&&u.ag.active&&u.dir===dir&&(v.s-u.s)*dir>0&&(v.s-u.s)*dir<.147){blocked=true;break}
+   }
+   if(g.turn==="end")for(const u of ordered){
+    if(u.ag.active&&u.dir===-dir&&!u.leg&&dir*(u.s-g.bend)>-.23){blocked=true;break}
+   }
+   if(blocked){
+    if(g.turn==="cross"&&v.stuckT>.85&&g.fallback){
+     v.route=g.fallback;v.stuckT=0;metrics.replanCount++;
+     coreRecovery.report({domain:"pedestrian",actorId:v.ag.id,module:"ระบบการเดินตลาด",x:v.x,z:v.z,state:v.gateState,reason:"CROSS_ENTRY_BLOCKED",gate:"advance:turn_entry",stuckSec:v.stuckT,simTime,action:"fallback_route",result:"replanned",obstructionKey:crossObsKey,obstructionRadius:.55,obstructionTtl:6});
+    }else if(g.turn==="end"&&v.stuckT>1.6&&!locks.some(r=>r.route?.turn==="end"&&Math.abs(r.route.bend-g.bend)<.8)){
+     /* ป้องกันการล็อกค้างถาวรที่ปลายถนน: เข้าสู่การเลี้ยวและให้ sweptClearFor คุมความปลอดภัยทีละก้าว */
+     v.turning=true;v.cross=0;locks.push(v);metrics.deadlockRecoveries++;
+     coreRecovery.report({domain:"pedestrian",actorId:v.ag.id,module:"ระบบการเดินตลาด",x:v.x,z:v.z,state:v.gateState,reason:"END_TURN_BLOCKED",gate:"advance:end_turn",stuckSec:v.stuckT,simTime,action:"controlled_turn_entry",result:"entered"});
+    }else{v.speed=0;v.stuckT+=dt;return}
+   }else{v.turning=true;v.cross=0;if(g.turn==="cross")v.speed=0;locks.push(v)}
   }
-  for(let i=-2;g.turn==="cross"&&i<=2&&!blocked;i++){
-   const at=g.bend-dir*i*.115;
-   locate(at,lane(at,-dir),aux);const body=occupiedBy(null,aux.x,aux.z,.17);if(body&&body!==v)blocked=true;
-  }
-  if(g.turn==="cross")for(const u of ordered){
-   if(u!==v&&u.ag.active&&u.dir===dir&&(v.s-u.s)*dir>0&&(v.s-u.s)*dir<.147){blocked=true;break}
-  }
-  if(g.turn==="end")for(const u of ordered){
-   if(u.ag.active&&u.dir===-dir&&!u.leg&&dir*(u.s-g.bend)>-.23){blocked=true;break}
-  }
-  if(blocked){
-   if(g.turn==="cross"&&v.stuckT>.85){v.route=g.fallback;v.stuckT=0;metrics.replanCount++}
-   else{v.speed=0;v.stuckT+=dt;return}
-  }else{v.turning=true;v.cross=0;if(g.turn==="cross")v.speed=0;locks.push(v)}
  }
  if(!v.turning)for(const x of locks){
-  const ahead=(x.route.bend-v.s)*dir;
-  if(x.route.turn==="cross"&&ahead>0&&ahead<.28){v.speed=0;v.stuckT+=dt;return}
+  const ahead=(x.route?.bend-v.s)*dir;
+  if(x.route?.turn==="cross"&&ahead>0&&ahead<.28){v.speed=0;v.stuckT+=dt;return}
  }
  const evalPos=(candS,candL,isTurning,outPt)=>{
   if(candL===0&&!isTurning)sampleRoadS(candS,outPt);else locate(candS,candL,outPt);
@@ -916,11 +940,13 @@ function advance(v,dt,opening){
   const baseLane=lane(bp.cs,dir);
   const maxPos=baseLane+width(bp.cs,dir,1)*.154;
   const maxNeg=baseLane-width(bp.cs,dir,-1)*.154;
-  const shifts=allowYield?[sidePref*.07,-sidePref*.07,sidePref*.13,-sidePref*.13]:latShifts;
+  const shifts=allowYield?[sidePref*.07,-sidePref*.07,sidePref*.13,-sidePref*.13,sidePref*.20,-sidePref*.20,sidePref*.28,-sidePref*.28]:latShifts;
+  const yieldLo=allowYield?Math.min(maxNeg,baseLane-.34):maxNeg;
+  const yieldHi=allowYield?Math.max(maxPos,baseLane+.34):maxPos;
   for(let si=0;si<shifts.length;si++){
    const off=shifts[si];
    let cl=bp.cl+off;
-   if(!v.turning&&off!==0)cl=Math.max(maxNeg,Math.min(maxPos,cl));
+   if(!v.turning&&off!==0)cl=Math.max(yieldLo,Math.min(yieldHi,cl));
    evalPos(bp.cs,cl,v.turning,aim);
    const dx=aim.x-v._sx,dz=aim.z-v._sz,len=Math.hypot(dx,dz);
    if(len<=1e-8)continue;
@@ -954,9 +980,37 @@ function advance(v,dt,opening){
  }
  if(!chosen){
   v.speed=0;v.stuckT+=dt;
-  if(v.turning&&v.cross===0&&v.stuckT>1.5&&g.turn==="cross"){
-   locks.splice(locks.indexOf(v),1);
-   v.route=g.fallback;v.turning=false;v.stuckT=0;metrics.replanCount++;metrics.deadlockRecoveries++;
+  if(v.turning&&v.stuckT>1.5){
+   if(v.cross===0&&g.turn==="cross"&&g.fallback){
+    const li=locks.indexOf(v);if(li>=0)locks.splice(li,1);
+    const obsKey="walk:"+marketId+":cross:"+Math.round(g.bend*10);
+    coreRecovery.report({domain:"pedestrian",actorId:v.ag.id,module:"ระบบการเดินตลาด",x:v.x,z:v.z,state:v.gateState,reason:"CROSS_TURN_STALLED",gate:"advance:turn_zero",stuckSec:v.stuckT,simTime,action:"release_lock_fallback",result:"replanned",obstructionKey:obsKey,obstructionRadius:.55,obstructionTtl:8});
+    v.route=g.fallback;v.turning=false;v.stuckT=0;metrics.replanCount++;metrics.deadlockRecoveries++;
+   }else if(v.stuckT>2.2){
+    /* ปลดล็อกกรณีค้างกลางวงเลี้ยว (v.cross > 0 หรือ end turn) เพื่อไม่ให้กักแถวหลังทั้งขบวน */
+    const li=locks.indexOf(v);if(li>=0)locks.splice(li,1);
+    const obsKey=g.turn==="cross"?"walk:"+marketId+":cross:"+Math.round(g.bend*10):null;
+    if(v.cross>=.5){v.leg=1;v.dir=-dir}
+    else if(g.turn==="cross"&&g.fallback){v.route=g.fallback}
+    v.turning=false;v.cross=0;v.stuckT=0;metrics.replanCount++;metrics.deadlockRecoveries++;
+    coreRecovery.report({domain:"pedestrian",actorId:v.ag.id,module:"ระบบการเดินตลาด",x:v.x,z:v.z,state:v.gateState,reason:"MID_TURN_DEADLOCK",gate:"advance:mid_turn",stuckSec:2.2,simTime,action:"release_turn_lock",result:"unlocked",obstructionKey:obsKey,obstructionRadius:.55,obstructionTtl:8});
+   }
+   return;
+  }
+  /* Event-Driven Recovery: หากเดินไม่ได้จริงเกิน 12 วิ (ไม่ใช่ซื้อของ/ต่อคิว/สนทนา) ให้ Fade Out เฉพาะตัวต้นเหตุ 1 ตัวต่อกลุ่มคืน Object Pool */
+  if(!v.turning&&v.gateState==="WALKING"&&!v.stopShop&&!v.dwellT&&!v.ag.queue&&!v.ag.slot&&!v.ag.partner&&!v.ag.conv&&v.stuckT>12){
+   let isRoot=!0,anyFading=!1;
+   for(const u of ordered){
+    if(u===v||!u.ag.active)continue;
+    if(Math.hypot(u.x-v.x,u.z-v.z)<1.2){
+     if(u._recoveryFade){anyFading=!0;break}
+     if(u.stuckT>v.stuckT+.05){isRoot=!1;break}
+    }
+   }
+   if(isRoot&&!anyFading){
+    v._recoveryFade=!0;metrics.deadlockRecoveries++;
+    coreRecovery.report({domain:"pedestrian",actorId:v.ag.id,module:"ระบบการเดินตลาด",x:v.x,z:v.z,state:v.gateState,reason:"UNRECOVERABLE_WALK_STUCK",gate:"advance:tryMove",stuckSec:v.stuckT,simTime,action:"fade_out_pool",result:"fading",obstructionKey:"walk:"+marketId+":cell:"+Math.round(v.x*2)+":"+Math.round(v.z*2),obstructionRadius:.45,obstructionTtl:6});
+   }
   }
   return;
  }
@@ -1173,16 +1227,38 @@ if(ow.lastState!==ow.state){
 }
 ow.sit=0;ow.ag.busy=ow.state==="climb";
 if(ow.state==="cooldown"){
-// เด็กพักบริเวณทางออกเดิมแล้วเดินกลับไปทางเข้า ไม่ซ่อนและสร้างตัวใหม่ในตลาด
+// เด็กพักบริเวณนอกทางเข้าด้วยจุดรอที่ไม่ทับกัน และให้สิทธิ์เข้าได้ทีละฅนตามลำดับที่พักครบก่อน
 ow.ly=0;
-moveLocal(hS+.14,.09,.19);
-if(ow.stateT>ow.cooldownDur&&isOpen&&!childOwners.some(k=>k!==ow&&
- (k.state==="exit"||k.state==="approach"||k.state==="enter"||k.alpha>.01&&k.lx>hS-.13&&Math.abs(k.lz)<.22))){
- if(Math.abs(ow.lz-.09)<.02){ow.state="approach";ow.stateT=0;}
+const waitSlots=[[hS+.15,.16],[hS+.15,-.24],[hS+.27,.20],[hS+.27,-.20],[hS+.27,0]];
+const doorwayBusy=childOwners.some(k=>k!==ow&&(k.state==="exit"||k.state==="approach"||k.state==="enter"||(k.state!=="cooldown"&&k.alpha>.01&&k.lx>hS-.13&&Math.abs(k.lz)<.22)));
+let nextEntrant=null,bestOver=-Infinity;
+if(isOpen&&!doorwayBusy){
+ for(const k of childOwners){
+  if(k.state!=="cooldown"||k.stateT<=k.cooldownDur)continue;
+  const over=k.stateT-k.cooldownDur;
+  if(over>bestOver+1e-6||(Math.abs(over-bestOver)<=1e-6&&(!nextEntrant||k.ag.id<nextEntrant.ag.id))){bestOver=over;nextEntrant=k}
+ }
+}
+if(nextEntrant===ow){
+ const atDoor=moveLocal(hS+.14,.09,.19);
+ if(atDoor||Math.hypot(ow.lx-(hS+.14),ow.lz-.09)<.05){ow.state="approach";ow.stateT=0;ow._cdReported=!1}
+ else if(ow.stalled>4){
+  if(!ow._cdReported){ow._cdReported=!0;coreRecovery.report({domain:"child",actorId:ow.ag.id,module:"ระบบการเดินตลาด",x:ow.x,z:ow.z,state:ow.state,reason:"CHILD_DOOR_APPROACH_STALL",gate:"stepChild:cooldown",stuckSec:ow.stalled,simTime,action:"direct_approach",result:"entered"})}
+  ow.state="approach";ow.stateT=0;
+ }
+}else{
+ const waiters=childOwners.filter(k=>k.state==="cooldown"&&k!==nextEntrant).sort((a,b)=>(b.stateT-b.cooldownDur)-(a.stateT-a.cooldownDur)||a.ag.id-b.ag.id);
+ const slotIdx=Math.max(0,waiters.indexOf(ow))%waitSlots.length;
+ const[wxT,wzT]=waitSlots[slotIdx];
+ moveLocal(wxT,wzT,.19);
 }
 }else if(ow.state==="approach"){
 ow.ly=0;
 if(moveLocal(hS-.04,.09,.20)){ow.state="enter";ow.stateT=0;}
+else if(ow.stateT>4.5){
+ coreRecovery.report({domain:"child",actorId:ow.ag.id,module:"ระบบการเดินตลาด",x:ow.x,z:ow.z,state:ow.state,reason:"CHILD_APPROACH_TIMEOUT",gate:"stepChild:approach",stuckSec:ow.stateT,simTime,action:"yield_to_cooldown",result:"requeued"});
+ ow.state="cooldown";ow.stateT=0;ow.cooldownDur=1.5;
+}
 }else if(ow.state==="enter"){
 ow.ly=floorT;
 if(moveLocal(frontX+.14,ow.round.z*.25,.22)||ow.stateT>3.5){ow.state="play";ow.stateT=0;}

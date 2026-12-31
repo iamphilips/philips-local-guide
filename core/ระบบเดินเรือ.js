@@ -1,5 +1,5 @@
 /* ระบบเดินเรือส่วนกลาง — เจ้าของเกณฑ์ความลึกจริง (World-Y), กรอบตัวเรือ, ร่องน้ำสวนทาง, จุดรอเรือข้ามฟาก, สิทธิ์ผ่านทาง และการเร่งสถานะเชิงวิเคราะห์ภายใต้ข้อจำกัดความปลอดภัย */
-import{CORE_POLICY}from"./เขตควบคุมพื้นที่.js";
+import{CORE_POLICY,coreRecovery}from"./เขตควบคุมพื้นที่.js";
 
 const _F=Object.freeze;
 const _vesselRegistry=new Map();
@@ -1528,7 +1528,8 @@ export function createNavTraffic(ctx,deps={}){
    const nz=i+2<pts.length?pts[i+3]-fz:(i>=2?fz-pts[i-2]:1);
    const nl=Math.hypot(nx,nz)||1,ffx=nx/nl,ffz=nz/nl;
    for(const cg of activeCargo){
-    const sF=_predict(cg,dt+delaySec,cPos,cFwd);
+    const cgStopped=(cg.curSpeed??ctx.speed)<=NAV_POLICY.cargoMotion.stopThreshold;
+    const sF=_predict(cg,cgStopped?0:dt+delaySec,cPos,cFwd);
     if(!Number.isFinite(sF)||sF*cg.dir>=rl)continue;
     const dx=fx-cPos.x,dz=fz-cPos.z;
     if(dx*dx+dz*dz>broadSqCF)continue;
@@ -1751,9 +1752,12 @@ export function createNavTraffic(ctx,deps={}){
     if(other.id===item.id||other.dir!==item.dir)continue;
     const gap=(other.s-item.s)*item.dir;
     if(gap>0&&gap<effSlowStart){
-     const fCap=gap<=minDynStop?0:Math.max(0,other.curV*Math.min(1,(gap-minDynStop)/effSpan));
+     const avail=gap-minDynStop;
+     const ratio=Math.min(1,Math.max(0,avail/effSpan));
+     const vBrake=avail>0?avail/Math.max(.5,item.brk.tau+dtReact):0;
+     const fCap=gap<=minDynStop?0:Math.max(0,Math.min(Math.max(other.curV,baseTgt)*ratio,other.curV+vBrake));
      if(fCap<cap){cap=fCap;blockedBy=other.id;blockZone="following"}
-     if(fCap<=.05||other.curV<.15)addWait(item.id,other.id,"following","FOLLOWING_HEADWAY");
+     if(fCap<=.05||gap<=minDynStop+4)addWait(item.id,other.id,"following","FOLLOWING_HEADWAY");
     }
    }
    /* 2.2 ยอมให้เรือข้ามฟากที่ได้รับสิทธิ์จองพ้นทางก่อน */
