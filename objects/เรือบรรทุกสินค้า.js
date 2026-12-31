@@ -1,15 +1,14 @@
 import{coreSpatial,lodTier}from"../core/เขตควบคุมพื้นที่.js";
 import{LIGHTING_EFFECTS as _LE}from"../core/ระบบแสง.js";
-import{NAV_POLICY,hullSafe as _coreHullSafe,sweptHullSafe as _coreSweptHullSafe,obbOverlap as _coreObbOverlap,buildCertifiedCargoLanes as _coreBuildLanes,createNavTraffic as _coreCreateNavTraffic,integrateCargoSpeed as _integrateCargoSpeed,runNavigationCatchUp as _runNavCatchUp,isNavCacheValid as _coreNavValid}from"../core/ระบบเดินเรือ.js";
+import{NAV_POLICY,hullSafe as _coreHullSafe,sweptHullSafe as _coreSweptHullSafe,obbOverlap as _coreObbOverlap,buildCertifiedCargoLanes as _coreBuildLanes,createNavTraffic as _coreCreateNavTraffic,integrateCargoSpeed as _integrateCargoSpeed,runNavigationCatchUp as _runNavCatchUp,isNavCacheValid as _coreNavValid,ensureCargoCorridor as _coreEnsureCorridor,isCargoCorridorReady as _coreCorridorReady,isCargoCorridorBroadSafe as _coreBroadSafe,ensureWaterWetMask as _coreEnsureWetMask}from"../core/ระบบเดินเรือ.js";
 /* การเดินเรือบรรทุกและหลีกเลี่ยงการชน — ใช้สถานะและตัวแปรร่วมจากแผนที่เดิม */
 export function*open(t){
 /* การเดินเรือบรรทุกและหลีกเลี่ยงการชน */
-function e(){_corReady=!1;_coreBuildLanes(t)}Object.defineProperties(t,{at:{get:()=>a},sailing:{get:()=>n},buildLanes:{get:()=>e,set:t=>{e=t}},updateCargo:{get:()=>r,set:t=>{r=t}}}),yield;
+function e(){_coreBuildLanes(t)}Object.defineProperties(t,{at:{get:()=>a},sailing:{get:()=>n},buildLanes:{get:()=>e,set:t=>{e=t}},updateCargo:{get:()=>r,set:t=>{r=t}}}),yield;
 /* ระบบความปลอดภัยเดินเรือร่วม: Dynamic Ship Domain, Predictive Crossing Reservation, Safe Gate, Narrow Channel และสุ่มเรือประจำเซสชัน */
 const _p0=new t.THREE.Vector3,_p1=new t.THREE.Vector3,_p2=new t.THREE.Vector3,_p3=new t.THREE.Vector3,_p4=new t.THREE.Vector3;
 const _HW=NAV_POLICY.envelopes.cargo.hw,_HBOW=NAV_POLICY.envelopes.cargo.bow,_HSTERN=NAV_POLICY.envelopes.cargo.stern,_EXTRA_CLR=NAV_POLICY.extraClearance,_FHW=NAV_POLICY.envelopes.ferry.hw,_FBOW=NAV_POLICY.envelopes.ferry.bow,_FSTERN=NAV_POLICY.envelopes.ferry.stern,_FHL=Math.max(_FBOW,_FSTERN);
-const _COR_N=176,_corMaxR=[new Float32Array(_COR_N+1),new Float32Array(_COR_N+1)],_corBaseOk=[new Uint8Array(_COR_N+1),new Uint8Array(_COR_N+1)];
-let _corReady=!1,_corWaterKey=-9999,_corLaneRef=null,_decTick=0,_navSeq=1;
+let _decTick=0,_navSeq=1;
 /* สร้างเมล็ดสุ่มประจำเซสชัน 1 ครั้งต่อการเปิดหน้าเว็บ (ไม่สุ่มซ้ำรายเฟรมหรือตามมุมกล้อง) */
 const _makeSessionSeed=()=>{try{if(globalThis.crypto?.getRandomValues){const b=new Uint32Array(1);globalThis.crypto.getRandomValues(b);return(b[0]^Date.now())>>>0}}catch{}return(Date.now()^Math.floor(Math.random()*4294967295))>>>0};
 let _rngState=_makeSessionSeed();
@@ -25,37 +24,9 @@ const _hullSafe=(cx,cz,fx,fz)=>_coreHullSafe(t,cx,cz,fx,fz,"cargo");
 const _sweptHullSafe=(x0,z0,fx0,fz0,x1,z1,fx1,fz1)=>_coreSweptHullSafe(t,x0,z0,fx0,fz0,x1,z1,fx1,fz1,"cargo");
 const _obbOverlap=_coreObbOverlap;
 /* แคชขอบเขตเดินเรือปลอดภัยล่วงหน้าทั้ง 2 เลน (ตรวจร่องน้ำเดิมและระยะเบี่ยงขวา คำนวณใหม่เมื่อระดับน้ำหรือเลนเปลี่ยน) */
-const _ensureCorridor=()=>{
-const wk=t.state?t.state.waterLevelPct:-1;
-if(_corReady&&_corWaterKey===wk&&_corLaneRef===t.cargoLanes[0]&&_coreNavValid(t))return!0;
-if(!t.cargoLanes.length||"function"!=typeof t.sampleRepairedTerrain){_corReady=!1;return!1}
-const wy=t.getWaterY(),rl=t.runLength;
-for(let li=0;li<2;li++){
-const path=t.cargoLanes[li],dir=0===li?1:-1,arr=_corMaxR[li],baseOk=_corBaseOk[li];
-for(let k=0;k<=_COR_N;k++){
-const sVal=-rl+2*rl*(k/_COR_N);
-_laneFrame(path,sVal,dir,_p0,_p2);
-const rx=-_p2.z,rz=_p2.x;
-let best=-1;
-const ok0=_hullSafe(_p0.x,_p0.z,_p2.x,_p2.z,wy);
-baseOk[k]=ok0?1:0;
-if(ok0){
-best=0;
-for(const cand of[.8,1.4,2.1,CARGO_CFG.maxStarboardOff]){
-if(_hullSafe(_p0.x+rx*cand,_p0.z+rz*cand,_p2.x,_p2.z,wy))best=cand;else break
-}}
-arr[k]=best
-}}
-_corReady=!0,_corWaterKey=wk,_corLaneRef=t.cargoLanes[0];return!0
-};
-const _broadSafe=(dir,sStart,sEnd,reqOff)=>{
-if(!_corReady)return!1;
-const li=dir>0?0:1,arr=_corMaxR[li],baseOk=_corBaseOk[li],rl=t.runLength;
-const k0=Math.max(0,Math.min(_COR_N,Math.floor((Math.min(sStart,sEnd)+rl)/(2*rl)*_COR_N)));
-const k1=Math.max(0,Math.min(_COR_N,Math.ceil((Math.max(sStart,sEnd)+rl)/(2*rl)*_COR_N)));
-for(let k=k0;k<=k1;k++)if(!baseOk[k]||arr[k]<reqOff)return!1;
-return!0
-};
+/* ใช้ข้อมูลร่องน้ำและตัวตรวจช่วงปลอดภัยจาก Core โดยตรง (ไม่สแกนซ้ำในออฟเจ็กต์) */
+const _ensureCorridor=()=>_coreEnsureCorridor(t,_laneFrame);
+const _broadSafe=(dir,sStart,sEnd,reqOff)=>_coreBroadSafe(t,dir,sStart,sEnd,reqOff);
 /* คาดการณ์ตำแหน่ง ทิศทาง และระยะเบี่ยงของเรือสินค้า ณ เวลา dt ข้างหน้า (รวมความเฉื่อยและแผนเปลี่ยนเลนจริง) */
 const _predictCargo=(c,dt,outPos,outFwd)=>{
 const ud=c.g.userData,v0=c.curSpeed??t.speed,vTgt=ud.targetSpeed??t.speed,av=c.av;
@@ -155,7 +126,7 @@ const _cu=_runNavCatchUp(t,e,{maxStep:.25,laneFrame:_laneFrame,cargoFleet:t.carg
 _ensureCorridor();
 const a=2===t.loadLevel?3:r?5:6;
 const wy=t.getWaterY();
-if(n&&t.cargoBoot&&!t.draining.length&&_corReady){t.cargoBoot=!1;_bootSessionFleet(a,wy)}
+if(n&&t.cargoBoot&&!t.draining.length&&_coreCorridorReady(t)){t.cargoBoot=!1;_bootSessionFleet(a,wy)}
 const runPlan=(_decTick++%2===0);
 /* ปลดล็อกช่องแคบเมื่อเรือเจ้าของสิทธิ์ผ่านพ้นช่วงแคบไปแล้ว */
 let _nl=t.navTraffic.getNarrowLock();
@@ -204,7 +175,7 @@ if(risk&&threat){
 if("CRUISE"===av.state||"RECOVER"===av.state||"APPROACH"===av.state){
 let bestOff=0;
 /* เลือกระยะเบี่ยงที่น้อยที่สุดที่เพียงพอและปลอดภัย (2.8 เป็นเพดานไม่ใช่เป้าหมาย) */
-if(_corReady){
+if(_coreCorridorReady(t)){
 for(const cand of[.8,1.4,2.1,CARGO_CFG.maxStarboardOff]){
 if(cand<av.curOff-.05)continue;
 if(!_transitionSafe(o.path,o.s,o.dir,av.curOff,cand,CARGO_CFG.shiftDist,14))continue;
@@ -255,7 +226,7 @@ _laneFrame(o.path,sNext,o.dir,_p0,_p2);
 const rxN=-_p2.z,rzN=_p2.x,cxN=_p0.x+rxN*offNext,czN=_p0.z+rzN*offNext;
 const ydN=Math.atan2(-latSlope,1),cN=Math.cos(ydN),sN=Math.sin(ydN);
 const fxN=_p2.x*cN-_p2.z*sN,fzN=_p2.x*sN+_p2.z*cN;
-const stepSafe=_corReady&&_sweptHullSafe(prevX,prevZ,_p4.x,_p4.z,cxN,czN,fxN,fzN,wy);
+const stepSafe=_coreCorridorReady(t)&&_sweptHullSafe(prevX,prevZ,_p4.x,_p4.z,cxN,czN,fxN,fzN,wy);
 if(!stepSafe){
 if(Math.abs(av.curOff)>1e-4&&_transitionSafe(o.path,o.s,o.dir,av.curOff,0,CARGO_CFG.shiftDist,4)){
 nextState="RECOVER",av.startOff=av.curOff,av.tgtOff=0,nextDist=0,av.lock=null,sNext=o.s,offNext=av.curOff,latSlope=0
@@ -272,7 +243,7 @@ _laneFrame(o.path,o.s,o.dir,_p0,_p2);
 o.g.position.x+=-_p2.z*av.curOff,o.g.position.z+=_p2.x*av.curOff,o.g.rotation.y+=Math.atan2(-latSlope,1)
 }
 o.renderAlpha=Math.min(o.age/3,rem/(5*Math.max(.2,cur))),rem<=0?(o.g.visible=!1,o.active=!1,o.dir=-o.dir):t.boatMoving=!0}
-if(n||t.cargoFleet.some(t=>t.active||t.g.visible)||(t.cargoBoot=!0),!n||t.draining.length||t.cargoBoot||!_corReady)return;
+if(n||t.cargoFleet.some(t=>t.active||t.g.visible)||(t.cargoBoot=!0),!n||t.draining.length||t.cargoBoot||!_coreCorridorReady(t))return;
 const g=t.cargoFleet.filter(t=>t.active||t.g.visible);if(g.length>=a)return;
 /* สุ่มเลือกเรือว่างและทิศทางเข้าฉากจากสตรีมเซสชันโดยไม่วนดัชนีตายตัว */
 const free=t.cargoFleet.filter(t=>!t.active&&!t.g.visible);if(!free.length)return;
@@ -464,24 +435,14 @@ nearGeos[p]=[],farGeos[p]=[];
 for(let t=0;t<CARGO_THEMES.length;t++)nearGeos[p][t]=buildPreset(p,t,!1),farGeos[p][t]=buildPreset(p,t,!0)
 }
 /* มาสก์พื้นที่น้ำจริงจากภูมิประเทศและระดับน้ำเดิม (คำนวณครั้งเดียว รีเฟรชเมื่อภูมิประเทศหรือระดับน้ำเปลี่ยน) */
-const maskN=256,maskBuf=new Uint8Array(maskN*maskN*4),maskBounds=[-60,270,-245,180];
+const maskN=NAV_POLICY.wetMask.size,maskBuf=new Uint8Array(maskN*maskN*4),maskBounds=NAV_POLICY.wetMask.bounds;
 const wetMaskTex=new T.DataTexture(maskBuf,maskN,maskN,T.RGBAFormat);
 wetMaskTex.minFilter=wetMaskTex.magFilter=T.LinearFilter,wetMaskTex.generateMipmaps=!1;
-let maskKey="";
+let maskGen=-1;
 function ensureWetMask(ctx){
-const st=ctx.state;if(!st||!ctx.sampleRepairedTerrain)return;
-const key=[st.waterLevelPct,st.bankBuffer,st.wideSizeKm,st.wideShiftX,st.wideShiftZ,st.offsetX,st.offsetZ,st.townHm?.data?.length||0].join("|");
-if(key===maskKey)return;maskKey=key;
-const wn=st.waterLevelPct/100,[x0,x1,z0,z1]=maskBounds,dx=(x1-x0)/(maskN-1),dz=(z1-z0)/(maskN-1);
-for(let iz=0;iz<maskN;iz++){
-const wz=z0+iz*dz;
-for(let ix=0;ix<maskN;ix++){
-const wx=x0+ix*dx,d=wn-ctx.sampleRepairedTerrain(wx,wz);
-const w=Math.max(0,Math.min(1,(d-.012)/.022)),v=Math.round(w*w*(3-2*w)*255),idx=(iz*maskN+ix)*4;
-maskBuf[idx]=maskBuf[idx+1]=maskBuf[idx+2]=v,maskBuf[idx+3]=255
-}
-}
-wetMaskTex.needsUpdate=!0
+const wm=_coreEnsureWetMask(ctx);
+if(!wm||!wm.ready||!wm.data||wm.generation===maskGen)return;
+maskBuf.set(wm.data);maskGen=wm.generation;wetMaskTex.needsUpdate=!0
 }
 const maxV=6,maxL=maxV*4,clock=o.harbourTime,ledCol=new T.Color(CARGO_CFG.colorHex);
 const maskU=new T.Vector4(maskBounds[0],maskBounds[2],1/(maskBounds[1]-maskBounds[0]),1/(maskBounds[3]-maskBounds[2]));
