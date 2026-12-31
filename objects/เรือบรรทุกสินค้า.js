@@ -1,3 +1,4 @@
+import{LIGHTING_EFFECTS as _LE}from"../core/ระบบแสง.js";
 /* การเดินเรือบรรทุกและหลีกเลี่ยงการชน — ใช้สถานะและตัวแปรร่วมจากแผนที่เดิม */
 export function*open(t){
 /* การเดินเรือบรรทุกและหลีกเลี่ยงการชน */
@@ -371,7 +372,7 @@ o(pickBoat,entryS,d),t.placeBoat(pickBoat.g,pickBoat.path,d>0?0:1,d),pickBoat.re
 /* ระบบสร้างโมเดลเรือบรรทุกสินค้า 3 ตระกูล 5 แบบ สินค้าผ้าใบ แสง LED 5750K (โคม+ลำแสง+ผิวน้ำรวมแบบ Bounded Union) ความเฉื่อย และคลื่นประจำลำ */
 import{level as centralTier}from"../core/ระบบผู้คน.js";
 /* ค่าคงที่เฉพาะเรือบรรทุกสินค้าที่ได้รับอนุมัติ เก็บไว้จุดเดียวไม่กระจายซ้ำ */
-const CARGO_CFG={colorHex:"#f5f8ff",waterOffset:.036,targetHullLengths:1.6,spreadRad:.14,hullLength:3.8,hullWidth:.68,speedMin:.6,speedSpan:.15,tauAccMin:3,tauAccSpan:2,tauDecMin:2,tauDecSpan:1,cpaHorizon:40,maxStarboardOff:2.8,shiftDist:40,flagTiltRad:.392699};
+const CARGO_CFG={colorHex:_LE.cargo.ledColorHex,waterOffset:_LE.cargo.waterOffset,targetHullLengths:1.6,spreadRad:_LE.cargo.spreadRad,hullLength:3.8,hullWidth:.68,speedMin:.6,speedSpan:.15,tauAccMin:3,tauAccSpan:2,tauDecMin:2,tauDecSpan:1,cpaHorizon:40,maxStarboardOff:2.8,shiftDist:40,flagTiltRad:.392699};
 const CARGO_PRESETS=[
 {id:"traditional",family:"A",searchlights:3,crane:!1,balcony:!1,canopy:!1,lifebuoys:0,dish:!1,deck:[-.44,1.22],cargoW:.5,cargoX:0,roofY:.76,radar:[0,.76,-1.04],mast:[0,.22,-1.68],beacon:[.2,1.06,-1.36],lampsZ:-.55,lampsX:[-.21,0,.21]},
 {id:"crane",family:"A",searchlights:4,crane:!0,balcony:!1,canopy:!1,lifebuoys:0,dish:!0,deck:[-.48,1.22],cargoW:.4,cargoX:-.04,roofY:.76,radar:[0,.76,-1.06],mast:[0,.22,-1.68],beacon:[.2,1.06,-1.4],lampsZ:-.61,lampsX:[-.24,-.08,.08,.24]},
@@ -581,9 +582,9 @@ const aWM=new T.InstancedBufferAttribute(new Float32Array(maxV*4),4);
 waterGeo.setAttribute("aH0",aW0),waterGeo.setAttribute("aH1",aW1),waterGeo.setAttribute("aH2",aW2),waterGeo.setAttribute("aH3",aW3),waterGeo.setAttribute("aMeta",aWM);
 for(const at of[aW0,aW1,aW2,aW3,aWM])at.setUsage(T.DynamicDrawUsage);
 const waterBeamMat=new T.ShaderMaterial({
-uniforms:{uGain:{value:0},uColor:{value:ledCol},uWetMask:{value:wetMaskTex},uMaskBounds:{value:maskU},uTime:o.harbourTime},
+uniforms:{uGain:{value:0},uBeamGain:{value:_LE.cargo.waterBeamGain},uColor:{value:ledCol},uWetMask:{value:wetMaskTex},uMaskBounds:{value:maskU},uTime:o.harbourTime},
 vertexShader:"attribute vec4 aH0,aH1,aH2,aH3,aMeta;varying vec2 vWxz,vUv;varying vec4 vH0,vH1,vH2,vH3,vMeta;void main(){vUv=uv;vH0=aH0;vH1=aH1;vH2=aH2;vH3=aH3;vMeta=aMeta;vec4 wp=modelMatrix*instanceMatrix*vec4(position,1.);vWxz=wp.xz;gl_Position=projectionMatrix*viewMatrix*wp;}",
-fragmentShader:"uniform float uGain,uTime;uniform vec3 uColor;uniform sampler2D uWetMask;uniform vec4 uMaskBounds;varying vec2 vWxz,vUv;varying vec4 vH0,vH1,vH2,vH3,vMeta;float spot(vec2 p,vec4 h,vec2 fwd,vec2 right){if(h.w<=.001)return 0.;vec2 d=p-h.xy;float z=dot(d,fwd),x=dot(d,right);float rx=max(.85,h.z)*1.5,rz=rx*2.55;float r=length(vec2(x/rx,z/rz));if(r>=1.)return 0.;float rad=1.-smoothstep(0.,1.,r);return rad*rad*rad*h.w;}void main(){vec2 mUv=(vWxz-uMaskBounds.xy)*uMaskBounds.zw;float inB=step(0.,mUv.x)*step(mUv.x,1.)*step(0.,mUv.y)*step(mUv.y,1.);float wet=inB*texture2D(uWetMask,clamp(mUv,0.,1.)).r;if(wet<.01)discard;float edge=min(min(vUv.x,1.-vUv.x),min(vUv.y,1.-vUv.y));float eMask=smoothstep(0.,.36,edge);if(eMask<=.001)discard;vec2 fwd=vec2(vMeta.x,vMeta.y),right=vec2(fwd.y,-fwd.x);float a0=spot(vWxz,vH0,fwd,right),a1=spot(vWxz,vH1,fwd,right),a2=spot(vWxz,vH2,fwd,right),a3=spot(vWxz,vH3,fwd,right);float acc=1.-(1.-a0)*(1.-a1)*(1.-a2)*(1.-a3);float wave=.94+.06*sin(vWxz.x*1.15+uTime*1.35)*cos(vWxz.y*.95-uTime*1.1);float a=acc*eMask*wet*vMeta.z*uGain*.345*wave;if(a<.002)discard;gl_FragColor=vec4(uColor,a);}",
+fragmentShader:"uniform float uGain,uBeamGain,uTime;uniform vec3 uColor;uniform sampler2D uWetMask;uniform vec4 uMaskBounds;varying vec2 vWxz,vUv;varying vec4 vH0,vH1,vH2,vH3,vMeta;float spot(vec2 p,vec4 h,vec2 fwd,vec2 right){if(h.w<=.001)return 0.;vec2 d=p-h.xy;float z=dot(d,fwd),x=dot(d,right);float rx=max(.85,h.z)*1.5,rz=rx*2.55;float r=length(vec2(x/rx,z/rz));if(r>=1.)return 0.;float rad=1.-smoothstep(0.,1.,r);return rad*rad*rad*h.w;}void main(){vec2 mUv=(vWxz-uMaskBounds.xy)*uMaskBounds.zw;float inB=step(0.,mUv.x)*step(mUv.x,1.)*step(0.,mUv.y)*step(mUv.y,1.);float wet=inB*texture2D(uWetMask,clamp(mUv,0.,1.)).r;if(wet<.01)discard;float edge=min(min(vUv.x,1.-vUv.x),min(vUv.y,1.-vUv.y));float eMask=smoothstep(0.,.36,edge);if(eMask<=.001)discard;vec2 fwd=vec2(vMeta.x,vMeta.y),right=vec2(fwd.y,-fwd.x);float a0=spot(vWxz,vH0,fwd,right),a1=spot(vWxz,vH1,fwd,right),a2=spot(vWxz,vH2,fwd,right),a3=spot(vWxz,vH3,fwd,right);float acc=1.-(1.-a0)*(1.-a1)*(1.-a2)*(1.-a3);float wave=.94+.06*sin(vWxz.x*1.15+uTime*1.35)*cos(vWxz.y*.95-uTime*1.1);float a=acc*eMask*wet*vMeta.z*uGain*uBeamGain*wave;if(a<.002)discard;gl_FragColor=vec4(uColor,a);}",
 transparent:!0,depthTest:!0,depthWrite:!1,polygonOffset:!0,polygonOffsetFactor:-1,polygonOffsetUnits:-1,side:T.FrontSide
 });
 const beamMesh=new T.InstancedMesh(waterGeo,waterBeamMat,maxV);
@@ -596,13 +597,13 @@ const aAirH=new T.InstancedBufferAttribute(new Float32Array(maxL*4),4);
 airGeo.setAttribute("aP",aAirP),airGeo.setAttribute("aH",aAirH);
 aAirP.setUsage(T.DynamicDrawUsage),aAirH.setUsage(T.DynamicDrawUsage);
 const airMat=new T.ShaderMaterial({
-uniforms:{uGain:{value:0},uColor:{value:ledCol},uWaterY:{value:0}},
+uniforms:{uGain:{value:0},uAirGain:{value:_LE.cargo.airBeamGain},uColor:{value:ledCol},uWaterY:{value:0}},
 vertexShader:"attribute vec4 aP,aH;varying float vT,vA,vWY,vRim;void main(){vec3 P=aP.xyz,H=aH.xyz,D=H-P;float len=max(length(D),.01);vec3 dir=D/len;vec3 up=abs(dir.y)<.98?vec3(0.,1.,0.):vec3(1.,0.,0.);vec3 rt=normalize(cross(up,dir)),fw=cross(dir,rt);float t=.5-position.y;float rad=mix(.055,max(aH.w,.22),t);vec2 cir=normalize(vec2(position.x,position.z));vec3 wp=P+dir*(t*len)+(rt*cir.x+fw*cir.y)*rad;vec3 nW=normalize(rt*cir.x+fw*cir.y);vec3 vW=normalize(cameraPosition-wp);vRim=abs(dot(nW,vW));vT=t;vA=aP.w;vWY=wp.y;gl_Position=projectionMatrix*viewMatrix*vec4(wp,1.);}",
-fragmentShader:"uniform float uGain,uWaterY;uniform vec3 uColor;varying float vT,vA,vWY,vRim;void main(){if(vWY<uWaterY)discard;float r=sqrt(max(0.,1.-vRim*vRim));float rad=1.-smoothstep(0.,1.,r);float lon=smoothstep(0.,.14,vT)*(1.-smoothstep(.65,1.,vT));float a=rad*rad*lon*vA*uGain*.135;if(a<.001)discard;gl_FragColor=vec4(uColor,a);}",
+fragmentShader:"uniform float uGain,uAirGain,uWaterY;uniform vec3 uColor;varying float vT,vA,vWY,vRim;void main(){if(vWY<uWaterY)discard;float r=sqrt(max(0.,1.-vRim*vRim));float rad=1.-smoothstep(0.,1.,r);float lon=smoothstep(0.,.14,vT)*(1.-smoothstep(.65,1.,vT));float a=rad*rad*lon*vA*uGain*uAirGain;if(a<.001)discard;gl_FragColor=vec4(uColor,a);}",
 transparent:!0,depthTest:!0,depthWrite:!1,side:T.FrontSide
 });
 const airMesh=new T.InstancedMesh(airGeo,airMat,maxL);
-airMesh.name="ลำแสงสปอร์ตไลท์เรือสินค้า",airMesh.count=0,airMesh.visible=!1,airMesh.frustumCulled=!1,airMesh.renderOrder=7,airMesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
+airMesh.name="ลำแสงสปอร์ตไลท์เรือสินค้า",airMesh.count=0,airMesh.visible=!1,airMesh.frustumCulled=!1,airMesh.renderOrder=_LE.cargo.airRenderOrder,airMesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
 o.boats.add(airMesh);
 /* 3) ดวงเลนส์โคมสปอร์ตไลท์ LED 5750K บนขอบหน้าหลังคา */
 const lampGeo=new T.PlaneGeometry(1,1),lampAttr=new T.InstancedBufferAttribute(new Float32Array(maxL),1);
@@ -610,12 +611,12 @@ lampGeo.setAttribute("aLamp",lampAttr);
 lampAttr.setUsage(T.DynamicDrawUsage);
 const lampMat=new T.ShaderMaterial({
 transparent:!0,depthTest:!0,depthWrite:!1,
-uniforms:{uGain:{value:0},uColor:{value:ledCol}},
+uniforms:{uGain:{value:0},uHaloPow:{value:_LE.cargo.lampHaloPow},uHaloGain:{value:_LE.cargo.lampHaloGain},uCoreMix:{value:_LE.cargo.lampCoreMix},uColor:{value:ledCol}},
 vertexShader:"attribute float aLamp;varying vec2 vUv;varying float vL;void main(){vUv=uv;vL=aLamp;vec4 p=modelViewMatrix*instanceMatrix*vec4(0.,0.,0.,1.);p.xy+=position.xy*length(instanceMatrix[0].xyz);gl_Position=projectionMatrix*p;}",
-fragmentShader:"uniform float uGain;uniform vec3 uColor;varying vec2 vUv;varying float vL;void main(){float d=length(vUv-.5)*2.;if(d>1.)discard;float core=1.-smoothstep(0.,.38,d);float halo=pow(1.-d,2.5)*.46;float a=(core+halo)*vL*uGain;if(a<.004)discard;gl_FragColor=vec4(mix(uColor,vec3(1.),core*.7),min(1.,a));}"
+fragmentShader:"uniform float uGain,uHaloPow,uHaloGain,uCoreMix;uniform vec3 uColor;varying vec2 vUv;varying float vL;void main(){float d=length(vUv-.5)*2.;if(d>1.)discard;float core=1.-smoothstep(0.,.38,d);float halo=pow(1.-d,uHaloPow)*uHaloGain;float a=(core+halo)*vL*uGain;if(a<.004)discard;gl_FragColor=vec4(mix(uColor,vec3(1.),core*uCoreMix),min(1.,a));}"
 });
 const lampMesh=new T.InstancedMesh(lampGeo,lampMat,maxL);
-lampMesh.name="โคมสปอร์ตไลท์หลังคาเรือสินค้า",lampMesh.count=0,lampMesh.visible=!1,lampMesh.frustumCulled=!1,lampMesh.renderOrder=8,lampMesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
+lampMesh.name="โคมสปอร์ตไลท์หลังคาเรือสินค้า",lampMesh.count=0,lampMesh.visible=!1,lampMesh.frustumCulled=!1,lampMesh.renderOrder=_LE.cargo.lampRenderOrder,lampMesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
 o.boats.add(lampMesh);
 /* 4) ไฟยอดเสาสีแดง 1 ดวงต่อลำ วงจร 4 วินาที (1.5/0.5/1.5/0.5) ผ่าน GPU Shader */
 const beaconGeo=new T.PlaneGeometry(1,1),beaconAttr=new T.InstancedBufferAttribute(new Float32Array(maxV*2),2);
@@ -623,12 +624,12 @@ beaconGeo.setAttribute("aBeacon",beaconAttr);
 beaconAttr.setUsage(T.DynamicDrawUsage);
 const beaconMat=new T.ShaderMaterial({
 transparent:!0,depthTest:!0,depthWrite:!1,
-uniforms:{uTime:clock,uGain:{value:0}},
+uniforms:{uTime:clock,uGain:{value:0},uHaloPow:{value:_LE.cargo.beaconHaloPow},uHaloGain:{value:_LE.cargo.beaconHaloGain},uOuterCol:{value:new T.Vector3(..._LE.cargo.beaconColorOuter)},uCoreCol:{value:new T.Vector3(..._LE.cargo.beaconColorCore)}},
 vertexShader:"attribute vec2 aBeacon;varying vec2 vUv;varying vec2 vB;void main(){vUv=uv;vB=aBeacon;vec4 p=modelViewMatrix*instanceMatrix*vec4(0.,0.,0.,1.);p.xy+=position.xy*length(instanceMatrix[0].xyz);gl_Position=projectionMatrix*p;}",
-fragmentShader:"uniform float uTime;uniform float uGain;varying vec2 vUv;varying vec2 vB;void main(){float d=length(vUv-.5)*2.;if(d>1.)discard;float cyc=mod(uTime+vB.y,4.);float pulse=cyc<1.5?smoothstep(0.,1.5,cyc):cyc<2.?1.:cyc<3.5?1.-smoothstep(2.,3.5,cyc):0.;float core=1.-smoothstep(.0,.32,d);float halo=pow(1.-d,2.4)*.52;float a=(core+halo)*pulse*vB.x*uGain;if(a<.004)discard;vec3 col=mix(vec3(.92,.1,.08),vec3(1.,.48,.34),core);gl_FragColor=vec4(col,min(1.,a));}"
+fragmentShader:"uniform float uTime,uGain,uHaloPow,uHaloGain;uniform vec3 uOuterCol,uCoreCol;varying vec2 vUv;varying vec2 vB;void main(){float d=length(vUv-.5)*2.;if(d>1.)discard;float cyc=mod(uTime+vB.y,4.);float pulse=cyc<1.5?smoothstep(0.,1.5,cyc):cyc<2.?1.:cyc<3.5?1.-smoothstep(2.,3.5,cyc):0.;float core=1.-smoothstep(.0,.32,d);float halo=pow(1.-d,uHaloPow)*uHaloGain;float a=(core+halo)*pulse*vB.x*uGain;if(a<.004)discard;vec3 col=mix(uOuterCol,uCoreCol,core);gl_FragColor=vec4(col,min(1.,a));}"
 });
 const beaconMesh=new T.InstancedMesh(beaconGeo,beaconMat,maxV);
-beaconMesh.name="ไฟยอดเสาสีแดงเรือสินค้า",beaconMesh.count=0,beaconMesh.visible=!1,beaconMesh.frustumCulled=!1,beaconMesh.renderOrder=8,beaconMesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
+beaconMesh.name="ไฟยอดเสาสีแดงเรือสินค้า",beaconMesh.count=0,beaconMesh.visible=!1,beaconMesh.frustumCulled=!1,beaconMesh.renderOrder=_LE.cargo.beaconRenderOrder,beaconMesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
 o.boats.add(beaconMesh);
 const tmpObj=new T.Object3D,tmpOrig=new T.Vector3,tmpDir=new T.Vector3,tmpVec=new T.Vector3,identMat=new T.Matrix4;
 const hitBuf=[new Float32Array(4),new Float32Array(4),new Float32Array(4),new Float32Array(4)];
@@ -649,7 +650,7 @@ const now=ctx.harbourTime.value;
 if(frameStamp!==now)resetCargoFx(now);
 const gain=ctx.lighting.effectGain();
 waterBeamMat.uniforms.uGain.value=airMat.uniforms.uGain.value=lampMat.uniforms.uGain.value=beaconMat.uniforms.uGain.value=gain;
-if(gain<=.002||alpha<=.004)return;
+if(gain<=_LE.cargo.gainThreshold||alpha<=_LE.cargo.alphaThreshold)return;
 ensureWetMask(ctx);
 g.updateMatrixWorld(!0);
 const pr=CARGO_PRESETS[ud.presetIdx],wy=ctx.getWaterY(),spreadTan=Math.tan(CARGO_CFG.spreadRad);
@@ -662,7 +663,7 @@ tmpOrig.set(lm.origin[0],lm.origin[1],lm.origin[2]).applyMatrix4(g.matrixWorld);
 tmpDir.set(lm.dir[0],lm.dir[1],lm.dir[2]).transformDirection(g.matrixWorld);
 if(lampMesh.count<maxL){
 const li=lampMesh.count++;
-tmpObj.position.copy(tmpOrig),tmpObj.rotation.set(0,0,0),tmpObj.scale.setScalar(far?.26:.22),tmpObj.updateMatrix();
+tmpObj.position.copy(tmpOrig),tmpObj.rotation.set(0,0,0),tmpObj.scale.setScalar(far?_LE.cargo.lampScaleFar:_LE.cargo.lampScaleNear),tmpObj.updateMatrix();
 lampMesh.setMatrixAt(li,tmpObj.matrix),lampAttr.setX(li,alpha);
 lampMesh.visible=!0,lampMesh.instanceMatrix.needsUpdate=lampAttr.needsUpdate=!0,lampMesh.boundingSphere=null
 }
@@ -697,7 +698,7 @@ beamMesh.visible=!0,beamMesh.instanceMatrix.needsUpdate=aW0.needsUpdate=aW1.need
 if(beaconMesh.count<maxV){
 const ri=beaconMesh.count++,ba=ud.beaconAnchor;
 tmpVec.set(ba[0],ba[1],ba[2]).applyMatrix4(g.matrixWorld);
-tmpObj.position.copy(tmpVec),tmpObj.rotation.set(0,0,0),tmpObj.scale.setScalar(far?.48:.38),tmpObj.updateMatrix();
+tmpObj.position.copy(tmpVec),tmpObj.rotation.set(0,0,0),tmpObj.scale.setScalar(far?_LE.cargo.beaconScaleFar:_LE.cargo.beaconScaleNear),tmpObj.updateMatrix();
 beaconMesh.setMatrixAt(ri,tmpObj.matrix),beaconAttr.setXY(ri,alpha,ud.beaconPhase||0);
 beaconMesh.visible=!0,beaconMesh.instanceMatrix.needsUpdate=beaconAttr.needsUpdate=!0,beaconMesh.boundingSphere=null
 }
