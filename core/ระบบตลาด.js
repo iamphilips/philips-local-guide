@@ -576,7 +576,7 @@ if(d<bestD){bestD=d;bestS=fullCum[i];}
 }
 return bestS;
 };
-const sStartFull=findNearestS(pStart.x,pStart.z);
+let sStartFull=findNearestS(pStart.x,pStart.z);
 const sEndFull=findNearestS(pEnd.x,pEnd.z);
 const roadDir=sEndFull>=sStartFull?1:-1;
 totalLen=Math.abs(sEndFull-sStartFull);
@@ -585,6 +585,12 @@ if(totalLen<1.5)return null;
 const pRefM=latLngToXZ(cfg.bounds.startLat+.001,cfg.bounds.startLng);
 const refDistU=Math.hypot(pRefM.x-pStart.x,pRefM.z-pStart.z);
 metersPerUnit=refDistU>1e-6?111.32/refDistU:0;
+/* ตัดจากหัวและท้ายตามระยะสะสมของถนนจริง ไม่เปลี่ยนพิกัดหรือเมชถนน */
+if(cfg.trimHeadM!==undefined||cfg.trimTailM!==undefined){
+ const head=cfg.trimHeadM??0,tail=cfg.trimTailM??0;
+ if(!Number.isFinite(head)||!Number.isFinite(tail)||head<0||tail<0||!(metersPerUnit>0)||totalLen-(head+tail)/metersPerUnit<1.5)return blocked("BLOCKED_STREET_LENGTH");
+ sStartFull+=roadDir*head/metersPerUnit;totalLen-=(head+tail)/metersPerUnit;
+}
 minSpanM=Number.isFinite(cfg.minMerchantSpanM)?cfg.minMerchantSpanM:0;
 if(minSpanM>0&&!(metersPerUnit>0))return{status:"BLOCKED",reason:"BLOCKED_UNVERIFIED_METRE_SCALE",root:null,update:()=>{},dispose:()=>{}};
 
@@ -2083,7 +2089,7 @@ matMain.onBeforeCompile=reflected;
 ownedMats.push(matMain,matBulb);
 const reviewMeta=cfg.reviewMeta?{...cfg.reviewMeta,name:dtx(cfg.reviewMeta.name),geoId:p.item?.id||cfg.reviewMeta.geoId}:null;
 const mainMesh=makeBatch(solidPos,solidCol,matMain,6,"market-main");
-if(mainMesh&&reviewMeta){
+if(mainMesh&&reviewMeta&&!cfg.reviewArea){
 mainMesh.userData={...reviewMeta};
 if(Array.isArray(p.hoverables)){p.hoverables.push(mainMesh);ownedHoverables.push(mainMesh);}
 }
@@ -2091,7 +2097,7 @@ const cableMesh=makeBatch(cablePos,cableCol,matMain,6,"market-cables");
 const coarseMesh=makeBatch(coarsePos,coarseCol,matMain,6,"market-coarse");
 if(coarseMesh){
 coarseMesh.visible=!1;
-if(reviewMeta){
+if(reviewMeta&&!cfg.reviewArea){
 coarseMesh.userData={...reviewMeta};
 if(Array.isArray(p.hoverables)){p.hoverables.push(coarseMesh);ownedHoverables.push(coarseMesh);}
 }
@@ -2321,6 +2327,40 @@ const merchantSpanM=metersPerUnit>0?+(merchantSpanU*metersPerUnit).toFixed(2):0;
 const totalLenM=metersPerUnit>0?+(totalLen*metersPerUnit).toFixed(2):0;
 if(minSpanM>0&&(finalStalls.length<minShops||merchantSpanM<minSpanM)){
 return blocked(finalStalls.length<minShops?"BLOCKED_MIN_MERCHANT_STALLS":"BLOCKED_MIN_MERCHANT_SPAN");
+}
+/* พื้นที่เลือกตลาดหนึ่งชิ้นตลอดแนวถนนจริง สร้างเมื่อผังผ่านการรับรองเท่านั้น
+   ไม่แสดงผล ไม่เปลี่ยนตาม LOD และคืนทรัพยากรร่วมกับตลาด */
+if(cfg.reviewArea&&reviewMeta&&Array.isArray(p.hoverables)){
+ const vertices=[],indices=[],steps=Math.max(1,Math.ceil(totalLen/.25));
+ const boxes=occupied.filter(o=>o.tag!=="bp_entry");
+ let top=-Infinity,bottom=Infinity;
+ for(const arr of [solidPos,coarsePos,bpWallPos])for(let i=1;i<arr.length;i+=3){top=Math.max(top,arr[i]);bottom=Math.min(bottom,arr[i]);}
+ const height=Math.max(.3,top-bottom);
+ for(let i=0;i<=steps;i++){
+  const s=totalLen*i/steps,pt=sampleRoadS(s),tg=tangentRoadS(s);
+  let lo=-edgeOff,hi=edgeOff;
+  for(const b of boxes){
+   const bs=b.s??b.u*totalLen,hl=b.hl,hw=b.hw;
+   if(Math.abs(s-bs)>hl+totalLen/steps)continue;
+   const offset=(b.x-pt.x)*tg.z-(b.z-pt.z)*tg.x;
+   const extent=Math.abs(b.rx*tg.z-b.rz*tg.x)*hw+Math.abs(b.tx*tg.z-b.tz*tg.x)*hl;
+   lo=Math.min(lo,offset-extent);hi=Math.max(hi,offset+extent);
+  }
+  for(const side of [lo,hi]){
+   const x=pt.x+tg.z*side,z=pt.z-tg.x*side,y=groundY(x,z);
+   const base=Number.isFinite(y)?y:pt.y;
+   vertices.push(x,base-.02,z,x,base+height+.02,z);
+  }
+  if(i){const a=4*(i-1),b=4*i;
+   for(const [j,k] of [[0,1],[1,3],[3,2],[2,0]])indices.push(a+j,b+j,b+k,a+j,b+k,a+k);
+  }
+ }
+ const last=steps*4;indices.push(0,1,3,0,3,2,last,last+3,last+1,last,last+2,last+3);
+ const geo=new THREE.BufferGeometry;
+ geo.setAttribute("position",new THREE.Float32BufferAttribute(vertices,3));geo.setIndex(indices);geo.computeBoundingSphere();geo.computeBoundingBox();
+ const mat=new THREE.MeshBasicMaterial({visible:false,side:THREE.DoubleSide});
+ const proxy=new THREE.Mesh(geo,mat);proxy.name="market-review-area";proxy.userData={...reviewMeta,marketReviewArea:true};
+ root.add(proxy);ownedGeos.push(geo);ownedMats.push(mat);ownedHoverables.push(proxy);p.hoverables.push(proxy);
 }
 const rowCounts={
 left:finalStalls.filter(s=>s.row==="left").length,
