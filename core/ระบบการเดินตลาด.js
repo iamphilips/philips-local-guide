@@ -21,7 +21,7 @@ export function scheduled(cfg,mode,now=Date.now()){
  const evening=mode==="golden"||mode==="night";
  switch(cfg.schedule){
  case "daily":return true;
- case "sunday_morning":return day===0&&mode==="morning"&&minute>=360&&minute<720;
+ case "sunday_morning":return mode==="morning";
  case "thursday_evening":return day===4&&evening;
  case "existing_golden_night":return evening;
  default:return false;
