@@ -17,6 +17,8 @@ export const NAV_POLICY=_F({
  initialDecisionHorizonSec:6,
  sweptStepUnits:.25,
  maxCatchUpSec:30,
+ normalWindow:.5,
+ stepLimit:.25,
  /* คงระยะห่างระหว่างเลนเดิมทั้งสามค่าตามผลตรวจรับภูมิประเทศจริง */
  laneSepTarget:3.55,
  laneSepWide:4.15,
@@ -382,9 +384,9 @@ export function computeDecisionHorizon(speed,tauDec,crossingDur=0,rateHz=1,measu
 }
 
 /* เร่งสถานะเฉพาะเรือตามเวลาที่ผ่านไปโดยไม่เล่นซ้ำทุกติ๊กสะสม และไม่แตะ catchUpInterval ของระบบ Core อื่น */
-export function catchUpVesselVoyage(dtRaw,maxStep=.25){
+export function catchUpVesselVoyage(dtRaw,maxStep=NAV_POLICY.stepLimit){
  if(!Number.isFinite(dtRaw)||dtRaw<=0)return{dt:0,catchUp:!1,elapsed:0,analyticAdvance:0};
- const cap=Number.isFinite(maxStep)&&maxStep>0?maxStep:.25;
+ const cap=Number.isFinite(maxStep)&&maxStep>0?maxStep:NAV_POLICY.stepLimit;
  if(dtRaw<=cap)return{dt:dtRaw,catchUp:!1,elapsed:dtRaw,analyticAdvance:0};
  return{dt:cap,catchUp:!0,elapsed:dtRaw,analyticAdvance:Math.min(dtRaw-cap,NAV_POLICY.maxCatchUpSec)};
 }
@@ -400,6 +402,17 @@ export function isInPontoonContactZone(x,z,port){
 
 /* ตรวจการเร่งสถานะเชิงวิเคราะห์เรือสินค้าภายใต้ข้อจำกัดความปลอดภัย (ใช้ Snapshot สม่ำเสมอ + Swept Occupancy + ขอบเขตเส้นทางจริง + เรือที่ซ่อนอยู่) */
 /* เลื่อนสถานะเรือบรรทุกสินค้าแบบ Analytic โดยใช้สูตรเคลื่อนที่เดียวกับเฟรมปกติและด่านความปลอดภัยเต็มรูป */
+function ferryPresent(f){
+ return !!(f&&(f.active||f.bay?.boat===f));
+}
+/* จบช่วงจองแล้ว คงกรอบจริงไว้จนพ้นพื้นที่ ห้ามใช้ทางที่ผ่านแล้วปิดทั้งเลน */
+function completedLeg(res){
+ return !!res?.pendingRelease&&res.finished&&!res.unresolved&&["wait","board","ready","unload","rest","away","offshore","idle"].includes(res.ferry?.phase);
+}
+function ferryHit(p,f){
+ const c=NAV_POLICY.envelopes.cargo,b=NAV_POLICY.envelopes.ferry;
+ return obbOverlap(p.x,p.z,p.fx,p.fz,c.bow,c.stern,c.hw,f.x,f.z,f.fx,f.fz,b.bow,b.stern,b.hw,computePairGap("cargo","ferry"));
+}
 export function applyCargoCatchUp(ctx,fleet,analyticDt,laneFrame,ferryFleet){
  if(!ctx||!fleet?.length||!Number.isFinite(analyticDt)||analyticDt<=0||!ctx._navCorridorMeta?.certified||"function"!=typeof laneFrame)return 0;
  const nt=ctx.navTraffic;
@@ -410,15 +423,19 @@ export function applyCargoCatchUp(ctx,fleet,analyticDt,laneFrame,ferryFleet){
  if(!(Number.isFinite(rl)&&rl>0))return 0;
  const pA=new ctx.THREE.Vector3,fA=new ctx.THREE.Vector3,pB=new ctx.THREE.Vector3,fB=new ctx.THREE.Vector3;
  /* สร้าง Snapshot แบบ Immutable ของเรือสินค้าทุกตัวที่ active (รวมลำซ่อนกล้อง) */
+ if(!nt||!isCargoCorridorReady(ctx))return 0;
+ const plan=nt.planCargoTraffic(fleet,ctx._navLastStepDt||NAV_POLICY.stepLimit,true,ferryFleet);
  const snap=[];
  for(const u of fleet){
   if(!u||!u.active||!u.path||!Number.isFinite(u.s))continue;
   const ud=u.g?.userData||{};
   const v0=Math.max(0,u.curSpeed??ctx.speed*.675);
-  const tgt=Math.max(0,ud.targetSpeed??v0);
+  const dec=plan.decisions.get(u);
+  /* ชดเชยเฉพาะช่วงเดินตรง ให้รอบปกติจัดการการเปลี่ยนท่าและการรอ */
+  const tgt=dec&&!dec.avAction&&(!u.av||u.av.state==="CRUISE")?Math.max(0,dec.cap):0;
   const ig=integrateCargoSpeed(v0,tgt,dtCap,ud.tauAcc,ud.tauDec,ud.cargoFrac);
   const off=u.av?u.av.curOff:0;
-  const s0=u.s,s1=Math.max(-rl,Math.min(rl,s0+u.dir*ig.dist));
+  const s0=u.s,s1=Math.max(-rl,Math.min(rl,s0+u.dir*(tgt>0?ig.dist:0)));
   const samples=[];
   const dist=Math.abs(s1-s0),nSt=Math.max(1,Math.ceil(dist/1.5));
   for(let k=0;k<=nSt;k++){
@@ -432,9 +449,9 @@ export function applyCargoCatchUp(ctx,fleet,analyticDt,laneFrame,ferryFleet){
  const ferrySnap=[];
  const fList=Array.isArray(ferryFleet)?ferryFleet:(ctx.ferryFleet||[]);
  for(const f of fList){
-  if(!f||!f.active)continue;
+  if(!ferryPresent(f))continue;
   const fp=f.g?.position,fy=f.g?.rotation?.y;
-  if(!fp||!Number.isFinite(fp.x)||!Number.isFinite(fp.z)||!Number.isFinite(fy))continue;
+  if(!fp||!Number.isFinite(fp.x)||!Number.isFinite(fp.z)||!Number.isFinite(fy))return 0;
   ferrySnap.push({ferry:f,x:fp.x,z:fp.z,fx:Math.sin(fy),fz:Math.cos(fy)});
  }
  const accepted=new Map();
@@ -463,7 +480,8 @@ export function applyCargoCatchUp(ctx,fleet,analyticDt,laneFrame,ferryFleet){
   if(resMap&&resMap.size){
    const li=dir>0?0:1;
    for(const res of resMap.values()){
-    const sr=res.sRange?.[li];
+    if(completedLeg(res))continue;
+    const sr=res.unresolved?res.boundedRange?.[li]:res.sRange?.[li];
     if(!sr)continue;
     const entry=dir>0?sr[0]:sr[1],exit=dir>0?sr[1]:sr[0];
     if((exit-s0)*dir<-envC.stern-gapCF)continue;
@@ -475,19 +493,20 @@ export function applyCargoCatchUp(ctx,fleet,analyticDt,laneFrame,ferryFleet){
   for(const iv of excl){
    const r=dir>0?iv.lane0:iv.lane1;
    const entry=dir>0?r[0]:r[1],exit=dir>0?r[1]:r[0];
-   if((exit-s0)*dir<-envC.stern-extra)continue;
+   if((exit-s0)*dir<-envC.stern-gapCC)continue;
    const inOrBefore=(entry-s0)*dir>-envC.stern;
    if(!inOrBefore)continue;
-   const otherBusy=snap.some(o=>o.vessel!==u&&o.dir!==dir&&((o.dir>0?iv.lane0:iv.lane1)[0]-o.s0)*o.dir<envC.bow+20&&((o.dir>0?iv.lane0:iv.lane1)[1]-o.s0)*o.dir>-envC.stern-extra);
-   const lockedOther=nLock&&nLock.owner&&nLock.owner!==u&&nLock.owner.active;
+   const otherBusy=snap.some(o=>o.vessel!==u&&o.dir!==dir&&((o.dir>0?iv.lane0[0]:iv.lane1[1])-o.s0)*o.dir<tr.narrowApproachDist&&((o.dir>0?iv.lane0[1]:iv.lane1[0])-o.s0)*o.dir>-envC.stern-gapCC);
+   const owner=nt.zones.get(iv.id)?.owner;
+   const lockedOther=owner?owner.vesselId!==u._navId:nLock?.owner?.active&&nLock.owner!==u&&nLock.exitS===exit;
    if(lockedOther||otherBusy){
-    const stopS=entry-dir*(envC.bow+extra+4);
+    const stopS=entry-dir*(envC.bow+gapCC+tr.narrowStopDist);
     if((stopS-sMax)*dir<0)sMax=stopS;
    }
   }
   if((sMax-s0)*dir<=1e-4)continue;
   /* 4. เดินตรวจทีละช่วงย่อยตามโค้งจริงพร้อมตรวจความลึก + OBB เรือสวน + OBB เรือข้ามฟาก และเก็บจุดสุดท้ายที่ผ่าน */
-  const maxStep=.5;
+  const maxStep=NAV_POLICY.sweptStepUnits;
   const nSeg=Math.max(1,Math.ceil(Math.abs(sMax-s0)/maxStep));
   let sAcc=s0,emClamp=!1;
   laneFrame(u.path,s0,dir,pA,fA);
@@ -551,6 +570,7 @@ export function applyFerryCatchUp(ctx,fleet,analyticDt,samplePathFn){
   const fp=f.g?.position,fy=f.g?.rotation?.y;
   snap.push({f,t0:f.elapsed,tEnd:Math.min(f.duration-.05,f.elapsed+dtCap),x:fp?.x??0,z:fp?.z??0,fx:Number.isFinite(fy)?Math.sin(fy):0,fz:Number.isFinite(fy)?Math.cos(fy):1});
  }
+ const fixed=fleet.filter(f=>ferryPresent(f)&&!snap.some(o=>o.f===f));
  const accepted=new Map();
  const commits=[];
  for(const item of snap){
@@ -581,6 +601,10 @@ export function applyFerryCatchUp(ctx,fleet,analyticDt,samplePathFn){
    const mUse=inContact?0:NAV_POLICY.bankMargin;
    if(!sweptHullSafe(ctx,px,pz,lastFx,lastFz,pk.x,pk.z,fx,fz,"ferry",mUse))break;
    let hit=!1;
+   for(const boat of fixed){
+    const pos=boat.g?.position,yaw=boat.g?.rotation?.y;
+    if(obbOverlap(pk.x,pk.z,fx,fz,envF.bow,envF.stern,envF.hw,pos?.x,pos?.z,Math.sin(yaw),Math.cos(yaw),envF.bow,envF.stern,envF.hw,gapFF)){hit=!0;break}
+   }
    for(const c of activeCargo){
     const cy=c.g.rotation?.y??0;
     if(obbOverlap(pk.x,pk.z,fx,fz,envF.bow,envF.stern,envF.hw,c.g.position.x,c.g.position.z,Math.sin(cy),Math.cos(cy),envC.bow,envC.stern,envC.hw,gapCF)){hit=!0;break}
@@ -616,10 +640,11 @@ export function applyFerryCatchUp(ctx,fleet,analyticDt,samplePathFn){
 
 /* ธุรกรรม Catch-up ส่วนกลางรอบเดียวต่อช่วงเวลา: เลื่อนทั้งเรือสินค้าและเรือข้ามฟากพร้อมกันโดยไม่เลื่อนซ้ำซ้อน */
 export function runNavigationCatchUp(ctx,dtRaw,adapters={}){
- const res=catchUpVesselVoyage(dtRaw,adapters.maxStep??.25);
+ const res=catchUpVesselVoyage(dtRaw,adapters.maxStep??NAV_POLICY.stepLimit);
  if(!ctx||!res.catchUp||!(res.analyticAdvance>0))return{...res,cargoAdvanced:0,ferryAdvanced:0,skippedDuplicate:!1};
  const token=adapters.token!==undefined?adapters.token:`${Math.round((ctx.clock||0)*1e3)}|${Math.round(dtRaw*1e3)}`;
  if(ctx._navLastCatchUpToken===token)return{...res,cargoAdvanced:0,ferryAdvanced:0,skippedDuplicate:!0};
+ if(!isCargoCorridorReady(ctx)||ctx.navTraffic?.isMappingInvalid?.())return{...res,cargoAdvanced:0,ferryAdvanced:0,skippedDuplicate:!1};
  ctx._navLastCatchUpToken=token;
  const cargoAdv="function"==typeof adapters.laneFrame?applyCargoCatchUp(ctx,adapters.cargoFleet||ctx.cargoFleet||[],res.analyticAdvance,adapters.laneFrame,adapters.ferryFleet||ctx.ferryFleet||[]):0;
  const ferryAdv=applyFerryCatchUp(ctx,adapters.ferryFleet||ctx.ferryFleet||[],res.analyticAdvance,adapters.sampleFerryPath);
@@ -1484,11 +1509,12 @@ export function createNavTraffic(ctx,deps={}){
   for(const c of ctx.cargoFleet||[]){
    if(c&&c.active&&c.path&&Number.isFinite(c.s)&&c.s*c.dir<rl)activeCargo.push(c);
   }
-  const activeFerries=[];
+  const activeFerries=[],parked=[];
   for(const f of ctx.ferryFleet||[]){
+   if(f!==ferry&&ferryPresent(f)&&!f.active)parked.push(f);
    if(f&&f!==ferry&&f.active&&("sail"===f.phase||"return"===f.phase||"north"===f.phase||"upstream"===f.phase||"collect"===f.phase||"park"===f.phase||"berth"===f.phase)&&f.elapsed+delaySec<=f.duration)activeFerries.push(f);
   }
-  if(!activeCargo.length&&!activeFerries.length)return!0;
+  if(!activeCargo.length&&!activeFerries.length&&!parked.length)return!0;
   const fpData=getFerryPtsFn(ferry,step);
   const pts=fpData?.pts;
   if(!pts||pts.length<2)return!1;
@@ -1507,6 +1533,10 @@ export function createNavTraffic(ctx,deps={}){
     const dx=fx-cPos.x,dz=fz-cPos.z;
     if(dx*dx+dz*dz>broadSqCF)continue;
     if(obbOverlap(cPos.x,cPos.z,cFwd.x,cFwd.z,envC.bow,envC.stern,envC.hw,fx,fz,ffx,ffz,envF.bow,envF.stern,envF.hw,gapCF))return!1;
+   }
+   for(const boat of parked){
+    const p=boat.g?.position,yaw=boat.g?.rotation?.y;
+    if(obbOverlap(fx,fz,ffx,ffz,envF.bow,envF.stern,envF.hw,p?.x,p?.z,Math.sin(yaw),Math.cos(yaw),envF.bow,envF.stern,envF.hw,gapFF))return!1;
    }
    for(const fr of activeFerries){
     const tFr=dt+fr.elapsed+delaySec;
@@ -1546,9 +1576,9 @@ export function createNavTraffic(ctx,deps={}){
    }
   }
   for(const f of ferryFleet||ctx.ferryFleet||[]){
-   if(!f||!f.active)continue;
+   if(!ferryPresent(f))continue;
    const fp=f.g?.position,fy=f.g?.rotation?.y;
-   if(!fp||!Number.isFinite(fp.x)||!Number.isFinite(fp.z)||!Number.isFinite(fy))continue;
+   if(!fp||!Number.isFinite(fp.x)||!Number.isFinite(fp.z)||!Number.isFinite(fy))return!1;
    if(obbOverlap(p0.x,p0.z,f0.x,f0.z,envC.bow,envC.stern,envC.hw,fp.x,fp.z,Math.sin(fy),Math.cos(fy),envF.bow,envF.stern,envF.hw,gapCF+_tr.spawnFerryPad))return!1;
   }
   return!0;
@@ -1568,6 +1598,7 @@ export function createNavTraffic(ctx,deps={}){
   for(const[id,res]of _resMap){
    const f=res.ferry;
    if(!f||!f.active){_resMap.delete(id);continue}
+   if(completedLeg(res))continue;
    if(res.pendingRelease||now>res.tEnd){
     if(_isFerryPhysicallyClear(f)){_resMap.delete(id);continue}
     res.tEnd=Math.max(res.tEnd,now+NAV_POLICY.initialDecisionHorizonSec);
@@ -1596,9 +1627,18 @@ export function createNavTraffic(ctx,deps={}){
  };
 
  /* ระบบวางแผนจราจรเรือสินค้าส่วนกลางแบบ Snapshot เดียวต่อติ๊ก (อิสระจากลำดับอาร์เรย์ + จัดการคิวโซน + ตรวจ Wait-for Cycle) */
+ /* คืนสิทธิ์เดินทางแยกจากกรอบตัวเรือที่ยังจอดอยู่ */
+ const refreshReservations=()=>{
+  for(const[id,res]of _resMap){
+   const f=res.ferry;
+   if(!f?.active){_resMap.delete(id);continue}
+   if(res.pendingRelease&&_isFerryPhysicallyClear(f))_resMap.delete(id);
+  }
+ };
  const _planCargoTraffic=(fleet,dtStep,runPlan,ferryFleet)=>{
+  refreshReservations();
   const decisions=new Map();
-  if(!fleet?.length||!ctx.cargoLanes?.length||!ctx._navCorridorMeta?.certified||_mappingInvalid){
+  if(!fleet?.length||!ctx.cargoLanes?.length||!isCargoCorridorReady(ctx)||_mappingInvalid){
    for(const u of fleet||[])if(u?.active)decisions.set(u,{cap:0,avAction:null,blockedBy:null,zoneId:null,reason:"MAPPING_OR_CERT_INVALID"});
    return{decisions,deadlock:{hasCycle:!1,cycles:[],revoked:[],resolved:!0}};
   }
@@ -1622,10 +1662,13 @@ export function createNavTraffic(ctx,deps={}){
   active.sort((a,b)=>a.id-b.id);
   const fSnap=[];
   for(const f of ferryFleet||ctx.ferryFleet||[]){
-   if(!f||!f.active)continue;
+   if(!ferryPresent(f))continue;
    const fp=f.g?.position,fy=f.g?.rotation?.y;
-   if(!fp||!Number.isFinite(fp.x)||!Number.isFinite(fp.z)||!Number.isFinite(fy))continue;
-   fSnap.push({vesselClass:"ferry",x:fp.x,z:fp.z,fx:Math.sin(fy),fz:Math.cos(fy)});
+   if(!fp||!Number.isFinite(fp.x)||!Number.isFinite(fp.z)||!Number.isFinite(fy)){
+    for(const item of active)decisions.set(item.u,{cap:0,reason:"INVALID_FERRY_POSE"});
+    return{decisions,deadlock:null};
+   }
+   fSnap.push({boat:f,vesselClass:"ferry",x:fp.x,z:fp.z,fx:Math.sin(fy),fz:Math.cos(fy)});
   }
   /* ล้างผู้รอที่ไม่ active หรือพ้นโซนไปแล้วออกจากทุกโซนก่อนตัดสินรอบใหม่ */
   const exIvs=ctx._navCorridorMeta.exclusiveIntervals||[];
@@ -1648,6 +1691,9 @@ export function createNavTraffic(ctx,deps={}){
    if(!own||!own.active||(own.s-_narrowLock.exitS)*own.dir>envC.stern+gapCC+_tr.narrowReleasePad)_narrowLock=null;
   }
 
+  /* เก็บคู่ที่ยังมีเหตุให้รอเท่านั้น ป้องกันรหัสเรือเดิมติดไปเที่ยวถัดไป */
+  const pairs=new Set();
+  runPlan=runPlan||active.some(v=>v.curV<=NAV_POLICY.cargoMotion.stopThreshold);
   const waitGraph=new Map();
   const addWait=(vid,blockerId,zoneId,reason)=>{
    if(vid==null||blockerId==null||vid===blockerId)return;
@@ -1672,7 +1718,13 @@ export function createNavTraffic(ctx,deps={}){
    }
    const hasOpp=contenders.some(c=>c.item.dir>0)&&contenders.some(c=>c.item.dir<0);
    const z=_getZone(iv.id);
-   if(!hasOpp&&!z.owner)continue;
+   for(const id of z.waiters.keys()){
+    if(!contenders.some(c=>c.item.id===id)&&!(z.committed&&z.owner?.vesselId===id))_releaseZone(iv.id,id);
+   }
+   if(!hasOpp&&!z.committed){
+    for(const id of z.waiters.keys())_releaseZone(iv.id,id);
+    continue;
+   }
    for(const ct of contenders){
     const item=ct.item;
     /* ตรวจ exitAvailable จากหลักฐานจริง: หลังพ้นช่วงแคบไม่มีเรือทิศเดียวกันจอดขวางระยะต่ำกว่า followingStop */
@@ -1707,6 +1759,19 @@ export function createNavTraffic(ctx,deps={}){
    /* 2.2 ยอมให้เรือข้ามฟากที่ได้รับสิทธิ์จองพ้นทางก่อน */
    const yCap=_cargoYieldCap(o,cap,dtReact);
    if(yCap<cap){cap=yCap;blockZone="ferry_reservation"}
+   /* ตัวเรือจริงยังเป็นสิ่งกีดขวางหลังคืนสิทธิ์ ตรวจเฉพาะระยะเบรกและก้าวถัดไป */
+   const reach=item.brk.totalDist+_tr.ferryYieldStop;
+   const near=fSnap.filter(f=>Math.hypot(f.x-item.wx,f.z-item.wz)<=reach+envC.bow+envF.stern+gapCF+maxOff);
+   if(near.length){
+    const probe={};
+    for(let d=0;;d=Math.min(reach,d+NAV_POLICY.sweptStepUnits)){
+     _laneFrame(o.path,item.s+d*item.dir,item.dir,pTmp0,pTmp1);
+     probe.x=pTmp0.x-pTmp1.z*item.curOff;probe.z=pTmp0.z+pTmp1.x*item.curOff;probe.fx=pTmp1.x;probe.fz=pTmp1.z;
+     const hit=near.find(f=>ferryHit(probe,f));
+     if(hit){cap=0;blockedBy=hit.boat._navId;blockZone="ferry_hull";break}
+     if(d>=reach)break;
+    }
+   }
    /* 2.3 สิทธิ์ช่วงแคบแต่ละช่วงแยกอิสระตาม zoneId (ห้ามให้ช่วงอื่นที่ไม่เกี่ยวข้องหยุดเรือทั้งลำน้ำ) */
    for(const iv of exIvs){
     const r=item.dir>0?iv.lane0:iv.lane1;
@@ -1760,6 +1825,7 @@ export function createNavTraffic(ctx,deps={}){
       }else{
        /* ใช้โซนจราจรส่วนกลางของ Core แทนการตัดสินด้วย _navId ในออฟเจ็กต์ */
        const pairZone=`opp_${Math.min(item.id,threat.id)}_${Math.max(item.id,threat.id)}`;
+       pairs.add(pairZone);
        _requestZone(pairZone,{vesselId:item.id,vessel:o,vesselClass:"cargo",certifiedOffset:item.curOff,eligible:!0,exitAvailable:!0,clock:ctx.clock||0});
        _requestZone(pairZone,{vesselId:threat.id,vessel:threat.u,vesselClass:"cargo",certifiedOffset:threat.curOff,eligible:!0,exitAvailable:!0,clock:ctx.clock||0});
        const ev=_evaluateZone(pairZone);
@@ -1799,11 +1865,24 @@ export function createNavTraffic(ctx,deps={}){
    }
    decisions.set(o,{cap:Math.max(0,cap),avAction,blockedBy,zoneId:blockZone,reason:blockZone?"YIELD":"CLEAR"});
   }
+  if(runPlan)for(const[id,z]of _zones){
+   if(typeof id!=="string"||!id.startsWith("opp_")||pairs.has(id)||z.committed)continue;
+   for(const wid of z.waiters.keys())_releaseZone(id,wid);
+   _zones.delete(id);
+  }
   const deadlock=_detectAndResolveCycles(waitGraph);
   return{decisions,deadlock};
  };
 
  return{
+  stepClear:(x,z,fx,fz)=>{
+   for(const f of ctx.ferryFleet||[]){
+    if(!ferryPresent(f))continue;
+    const p=f.g?.position,yaw=f.g?.rotation?.y;
+    if(ferryHit({x,z,fx,fz},{x:p?.x,z:p?.z,fx:Math.sin(yaw),fz:Math.cos(yaw)}))return!1;
+   }
+   return!0;
+  },
   reservations:_resMap,
   zones:_zones,
   predictCargo:_predict,
@@ -1855,13 +1934,14 @@ export function createNavTraffic(ctx,deps={}){
   reconcile:_reconcile,
   reserve:(ferry,pts,duration,delay=0)=>{
    _ensureVesselId(ferry);
-   const prev=_resMap.get(ferry._navId);
+   const old=_resMap.get(ferry._navId);
+   const prev=old?.finished&&!old.unresolved?null:old;
    if(_mappingInvalid||!ctx.cargoLanes?.length||!ctx._navCorridorMeta?.certified){
     if(prev&&!_isFerryPhysicallyClear(ferry)){prev.pendingRelease=!0;return prev}
     return null;
    }
    const ptsCopy=pts?Float64Array.from(pts):null;
-   const worldGeoms=prev?.worldGeoms?prev.worldGeoms.slice():[];
+   const worldGeoms=prev?.worldGeoms&&!_isFerryPhysicallyClear(ferry)?prev.worldGeoms.slice():[];
    if(ptsCopy&&ptsCopy.length>=2)worldGeoms.push(ptsCopy);
    const proj=_projectWorldGeoms(worldGeoms,ferry);
    if(!proj.touched){
@@ -1885,6 +1965,7 @@ export function createNavTraffic(ctx,deps={}){
    if(!ferry||!ferry._navId)return;
    const res=_resMap.get(ferry._navId);
    if(!res)return;
+   res.finished=!0;
    if(_isFerryPhysicallyClear(ferry))_resMap.delete(ferry._navId);
    else res.pendingRelease=!0;
   },
