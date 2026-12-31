@@ -8,7 +8,7 @@ defaults:F({glowTint:F([1,.73,.38]),pointLightColor:"#ffdfa6",pointLightInitInte
 });
 export const LIGHTING_ATMOSPHERE=F({
 morning:F({bg:"#c8e0f0",fog:"#c8e0f0",hemiSky:"#f1f7ff",hemiGround:"#70846c",hemiIntensity:.78,dirColor:"#ffffff",dirIntensity:1.15,dirPos:F([65,88,52]),waterTint:"#ffffff"}),
-golden:F({bg:"#c3d2df",fog:"#c3d2df",hemiSky:"#f3eee5",hemiGround:"#78816c",hemiIntensity:.68,dirColor:"#ffe8cb",dirIntensity:1.18,dirPos:F([-70,34,45]),waterTint:"#f5e5d4"}),
+golden:F({bg:"#d8d5cc",fog:"#d8d5cc",hemiSky:"#f7e9d7",hemiGround:"#78816c",hemiIntensity:.68,dirColor:"#ffd9ae",dirIntensity:1.18,dirPos:F([-70,34,45]),waterTint:"#f5e5d4"}),
 night:F({bg:"#142538",fog:"#142538",hemiSky:"#91a8c1",hemiGround:"#53665d",hemiIntensity:.38,dirColor:"#b8cce5",dirIntensity:.42,dirPos:F([-40,80,-35]),waterTint:"#91a8bc"}),
 fog:F({near:140,far:340}),transitionMs:5e3,shadowMapEnabled:!1,
 localLights:F({monumentIntensity:6.5,chomKittiIntensity:6.5,monumentEmissiveMax:.14})
