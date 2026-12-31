@@ -1,6 +1,6 @@
 import{coreSpatial,lodTier}from"../core/เขตควบคุมพื้นที่.js";
 import{LIGHTING_EFFECTS as _LE}from"../core/ระบบแสง.js";
-import{NAV_POLICY,hullSafe as _coreHullSafe,sweptHullSafe as _coreSweptHullSafe,obbOverlap as _coreObbOverlap,buildCertifiedCargoLanes as _coreBuildLanes,createNavTraffic as _coreCreateNavTraffic,catchUpVesselVoyage as _coreCatchUp,isNavCacheValid as _coreNavValid}from"../core/ระบบเดินเรือ.js";
+import{NAV_POLICY,hullSafe as _coreHullSafe,sweptHullSafe as _coreSweptHullSafe,obbOverlap as _coreObbOverlap,buildCertifiedCargoLanes as _coreBuildLanes,createNavTraffic as _coreCreateNavTraffic,catchUpVesselVoyage as _coreCatchUp,applyCargoCatchUp as _coreApplyCargoCatchUp,isNavCacheValid as _coreNavValid}from"../core/ระบบเดินเรือ.js";
 /* การเดินเรือบรรทุกและหลีกเลี่ยงการชน — ใช้สถานะและตัวแปรร่วมจากแผนที่เดิม */
 export function*open(t){
 /* การเดินเรือบรรทุกและหลีกเลี่ยงการชน */
@@ -150,8 +150,8 @@ placed.push(boat)
 }
 };
 function r(e,n,r){
-if(!t.cargoLanes.length)return;
-const _cu=_coreCatchUp(e,.25);e=_cu.dt;
+if(!t.cargoLanes.length||!t._navCorridorMeta?.certified)return;
+const _cu=_coreCatchUp(e,.25);if(_cu.catchUp&&_cu.analyticAdvance>0)_coreApplyCargoCatchUp(t,t.cargoFleet,_cu.analyticAdvance,_laneFrame);e=_cu.dt;
 _ensureCorridor();
 const a=2===t.loadLevel?3:r?5:6;
 const wy=t.getWaterY();
