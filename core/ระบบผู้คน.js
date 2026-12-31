@@ -52,3 +52,92 @@ R.count++,R.setMatrixAt(L,i),R.setColorAt(L,A),R.geometry.attributes.aPose.setXY
    ขยับทั้งชุดจากแกนลำตัวไปบนบ่า ขอบล่างไม้ .46-.0175+.041 = .4835 เหนือบ่า .48
    ให้ปลายไม้กระดกตามก้าวโดยจุดพาดคงที่ เมื่อวางบนเรือใช้ตำแหน่งเดิม */
 export function hawkerLoadShader(t){t.vertexShader="attribute vec3 aPose;varying float cargoAlpha;\n"+t.vertexShader.replace("#include <begin_vertex>","#include <begin_vertex>\n   cargoAlpha=aPose.z;\n   transformed.x+=.09*aPose.y;\n   transformed.y+=.041*aPose.y+.016*aPose.x*clamp(position.z/.44,-1.,1.);"),t.fragmentShader="varying float cargoAlpha;\n"+t.fragmentShader.replace("#include <opaque_fragment>","diffuseColor.a*=cargoAlpha;\n#include <opaque_fragment>")}
+
+/* ขอบเขตร่างกายส่วนกลางที่วัดจากเมชและเชดเดอร์ผู้ฅนจริง (ก่อนคูณ ps) ใช้ร่วมกันทั้ง Broad Phase และ Narrow Phase */
+const _F=Object.freeze;
+export const HUMAN_BODY_ENVELOPE=_F({
+ standing:_F({hx:.1565,minZ:-.095,maxZ:.095,hz:.095,cz:0,maxR:.16761}),
+ walking:_F({hx:.1565,minZ:-.14348,maxZ:.14602,hz:.14475,cz:.00127,maxR:.21404}),
+ seated:_F({hx:.1565,minZ:-.095,maxZ:.2009,hz:.14795,cz:.05295,maxR:.22117}),
+ handReach:_F({hx:.1565,minZ:-.095,maxZ:.26482,hz:.17991,cz:.08491,maxR:.30761}),
+ hardMargin:.004,
+ softMargin:.015
+});
+/* คำนวณกรอบตัวละครตามสเกล ps และท่าทางจริง (ยืน เดิน นั่ง เปลี่ยนท่า) แบบไม่สร้างออบเจ็กต์ซ้ำ */
+export function getHumanPoseEnvelope(ps=.42,stride=0,sit=0,out={}){
+ const sc=ps>0?ps:.42,s=Math.min(1,Math.abs(stride||0)),si=Math.max(0,Math.min(1,sit||0));
+ const legBack=.0425+Math.max(0,.1188*s-.1584*si),legFwd=.0425+.1188*s+.1584*si;
+ const armBack=.01+.1012*s,armFwd=.06+.1012*s;
+ const minZ=-Math.max(.095,legBack,armBack),maxZ=Math.max(.095,legFwd,armFwd);
+ const hx=.1565*sc,hz=.5*(maxZ-minZ)*sc,cz=.5*(minZ+maxZ)*sc;
+ const extZ=Math.max(Math.abs(minZ),Math.abs(maxZ))*sc;
+ out.hx=hx;out.hz=hz;out.cz=cz;out.boundR=Math.hypot(hx,extZ);
+ return out;
+}
+function _ptObbDistSq(px,pz,cx,cz,rx,rz,fx,fz,hx,hz){
+ const dx=px-cx,dz=pz-cz,lx=dx*rx+dz*rz,lz=dx*fx+dz*fz;
+ const ox=Math.max(0,Math.abs(lx)-hx),oz=Math.max(0,Math.abs(lz)-hz);
+ return ox*ox+oz*oz;
+}
+/* ระยะมีเครื่องหมายระหว่างกรอบตัวละคร 2 มิติแบบหมุนตามทิศจริง (ค่าลบคือซ้อนทับ ค่าบวกคือช่องว่างสุทธิ) */
+export function humanObbSignedDist(ax,az,ayaw,ahx,ahz,acz,bx,bz,byaw,bhx,bhz,bcz){
+ const sa=Math.sin(ayaw),ca=Math.cos(ayaw),sb=Math.sin(byaw),cb=Math.cos(byaw);
+ const acx=ax+sa*acz,aczW=az+ca*acz,bcx=bx+sb*bcz,bczW=bz+cb*bcz;
+ const rax=ca,raz=-sa,fax=sa,faz=ca,rbx=cb,rbz=-sb,fbx=sb,fbz=cb;
+ const dx=bcx-acx,dz=bczW-aczW;
+ const r00=Math.abs(rax*rbx+raz*rbz),r01=Math.abs(rax*fbx+raz*fbz);
+ const r10=Math.abs(fax*rbx+faz*rbz),r11=Math.abs(fax*fbx+faz*fbz);
+ const g0=Math.abs(dx*rax+dz*raz)-(ahx+bhx*r00+bhz*r01);
+ const g1=Math.abs(dx*fax+dz*faz)-(ahz+bhx*r10+bhz*r11);
+ const g2=Math.abs(dx*rbx+dz*rbz)-(bhx+ahx*r00+ahz*r10);
+ const g3=Math.abs(dx*fbx+dz*fbz)-(bhz+ahx*r01+ahz*r11);
+ const sep=Math.max(g0,g1,g2,g3);
+ if(sep<=0)return sep;
+ let d2=Infinity;
+ for(let i=-1;i<=1;i+=2)for(let j=-1;j<=1;j+=2){
+  const pax=acx+rax*ahx*i+fax*ahz*j,paz=aczW+raz*ahx*i+faz*ahz*j;
+  const da=_ptObbDistSq(pax,paz,bcx,bczW,rbx,rbz,fbx,fbz,bhx,bhz);
+  if(da<d2)d2=da;
+  const pbx=bcx+rbx*bhx*i+fbx*bhz*j,pbz=bczW+rbz*bhx*i+fbz*bhz*j;
+  const db=_ptObbDistSq(pbx,pbz,acx,aczW,rax,raz,fax,faz,ahx,ahz);
+  if(db<d2)d2=db;
+ }
+ return Math.sqrt(d2);
+}
+function _angDiff(a,b){let d=(a-b+Math.PI)%(2*Math.PI);if(d<0)d+=2*Math.PI;return d-Math.PI}
+/* ตรวจการชนแบบต่อเนื่องตลอดช่วง [0,1] แบบสัมพัทธ์ 2 ระยะ (Broad Phase วงกลมกวาด + Narrow Phase กรอบหมุนตามท่าทาง) */
+export function sweptHumanObbClear(a,b,margin=HUMAN_BODY_ENVELOPE.hardMargin,stats=null,out=null){
+ if(stats)stats.broad=(stats.broad||0)+1;
+ const rA=Math.max(a.r0,a.r1),rB=Math.max(b.r0,b.r1),sumR=rA+rB+margin;
+ const dx0=a.x0-b.x0,dz0=a.z0-b.z0;
+ const dvx=(a.x1-a.x0)-(b.x1-b.x0),dvz=(a.z1-a.z0)-(b.z1-b.z0);
+ const vv=dvx*dvx+dvz*dvz;
+ const tStar=vv>1e-12?Math.max(0,Math.min(1,-(dx0*dvx+dz0*dvz)/vv)):0;
+ const cx=dx0+dvx*tStar,cz=dz0+dvz*tStar,minSq=cx*cx+cz*cz;
+ if(minSq>=sumR*sumR){
+  if(out){out.clear=!0;out.minSigned=Math.sqrt(minSq)-(rA+rB);out.t=tStar}
+  return!0;
+ }
+ if(stats)stats.narrow=(stats.narrow||0)+1;
+ const daYaw=_angDiff(a.yaw1,a.yaw0),dbYaw=_angDiff(b.yaw1,b.yaw0);
+ const sweep=Math.hypot(dvx,dvz)+Math.abs(daYaw)*rA+Math.abs(dbYaw)*rB;
+ const n=Math.max(8,Math.min(24,Math.ceil(sweep/.012)));
+ let minSigned=Infinity,worstT=0;
+ const evalAt=(t)=>{
+  const ax=a.x0+(a.x1-a.x0)*t,az=a.z0+(a.z1-a.z0)*t,ay=a.yaw0+daYaw*t;
+  const ahx=a.hx0+(a.hx1-a.hx0)*t,ahz=a.hz0+(a.hz1-a.hz0)*t,acz=a.cz0+(a.cz1-a.cz0)*t;
+  const bx=b.x0+(b.x1-b.x0)*t,bz=b.z0+(b.z1-b.z0)*t,by=b.yaw0+dbYaw*t;
+  const bhx=b.hx0+(b.hx1-b.hx0)*t,bhz=b.hz0+(b.hz1-b.hz0)*t,bcz=b.cz0+(b.cz1-b.cz0)*t;
+  const sd=humanObbSignedDist(ax,az,ay,ahx,ahz,acz,bx,bz,by,bhx,bhz,bcz);
+  if(sd<minSigned){minSigned=sd;worstT=t}
+  return sd;
+ };
+ if(evalAt(tStar)<margin){if(out){out.clear=!1;out.minSigned=minSigned;out.t=worstT}return!1}
+ for(let i=0;i<=n;i++){
+  const t=i/n;
+  if(Math.abs(t-tStar)<1e-6)continue;
+  if(evalAt(t)<margin){if(out){out.clear=!1;out.minSigned=minSigned;out.t=worstT}return!1}
+ }
+ if(out){out.clear=!0;out.minSigned=minSigned;out.t=worstT}
+ return!0;
+}
