@@ -1,3 +1,4 @@
+import{lodTier,coreSpatial}from"../core/เขตควบคุมพื้นที่.js";
 import{LIGHTING_EFFECTS as _LE}from"../core/ระบบแสง.js";
 import{wreckPosition}from"./เขตควบคุมพื้นที่.js";
 /* เนสซี่ 3D Low-Poly ในทะเลสาบเชียงแสน — ว่ายช้าเอื่อยกลางน้ำลึก 100% + จับปลา 3 สีธรรมชาติ (ดิ้น/โยนหัวลงตรงปาก/fade) + ดำน้ำกลับตัวใต้น้ำ + ชะโงกมองซากจานบิน + ขี้อายเมื่อซูมใกล้ + วงฟองใต้น้ำ + ลอยพรางตัว/สอดส่อง + ตาเรืองแสงจางตอนกลางคืน + LOD 3 ระดับ + GPU Shader + Frame Interpolation */
@@ -80,7 +81,7 @@ if(night!==n.lastNight){n.lastNight=night;sharedBodyMat.color.copy(sharedPalette
 /* คัดกรองนอกกล้อง: หากหลุดเฟรมเกิน 350ms หยุดอัปเดต CPU ทันที (ยกเว้นตอนกำลังดำน้ำเพื่อให้โผล่กลับขึ้นผิวน้ำได้เสมอ) */
 if(n.fState===0&&!n.submerged&&now-n.seenAt>350)return;uMotionTime.value+=step;const d2=n.camD2,lvl=__csShared.loadLevel||0;
 /* สลับ LOD 3 ระดับ (คง 3D Low-Poly ตลอดระยะปกติ <185 และใช้ Impostor เฉพาะเมื่อไกลมาก >=185) */
-const nextLod=d2>34225?2:d2>4900?1:0;updateActivity(n,step);n.eyes.visible=night>_LE.nessie.nightThreshold&&!n.submerged&&nextLod<2;if(n.submerged&&nextLod<2){
+const nextLod=lodTier(n.lod??0,d2,"nessie");coreSpatial.upsert("nessie",{domain:"water",x:n.root.position.x,y:n.root.position.y,z:n.root.position.z,r:3.5});updateActivity(n,step);n.eyes.visible=night>_LE.nessie.nightThreshold&&!n.submerged&&nextLod<2;if(n.submerged&&nextLod<2){
 /* แอนิเมตวงคลื่นและฟองอากาศขยายตัวเป็นจังหวะใบ้ตำแหน่งใต้น้ำ */
 n.bub.visible=!0;n.bubPhase=(n.bubPhase+step*.85)%1;n.bub.scale.setScalar(.55+n.bubPhase*.95);sharedBubMat.opacity=(1-n.bubPhase)*.7;}else n.bub.visible=!1;if(nextLod!==n.lod||n.wasSub!==n.submerged){n.lod=nextLod;n.wasSub=n.submerged;n.lod0.visible=0===nextLod&&!n.submerged;n.lod1.visible=nextLod>0&&!n.submerged;n.wake.visible=nextLod<2&&!n.submerged;n.imp.visible=nextLod<2&&!n.submerged;}
 /* จำกัดจังหวะคำนวณตามระยะกล้องและ Adaptive Frame Rate (ไม่เกิน 20 Hz ใกล้ / 10 Hz กลาง / 5 Hz ไกล) */

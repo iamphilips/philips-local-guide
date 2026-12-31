@@ -1,3 +1,4 @@
+import{coreSpatial,lodTier}from"../core/เขตควบคุมพื้นที่.js";
 import{LIGHTING_EFFECTS as _LE}from"../core/ระบบแสง.js";
 /* การเดินเรือบรรทุกและหลีกเลี่ยงการชน — ใช้สถานะและตัวแปรร่วมจากแผนที่เดิม */
 export function*open(t){
@@ -370,7 +371,7 @@ if(g.every(u=>u.dir!==d||t.runLength+u.s*d>94)&&_broadSafe(d,entryS+d*4,entryS+d
 o(pickBoat,entryS,d),t.placeBoat(pickBoat.g,pickBoat.path,d>0?0:1,d),pickBoat.renderAlpha=0,t.fadeObject(pickBoat.g,0);break
 }}}const a=(e,o)=>e.path.getPointAt(t.THREE.MathUtils.clamp(o/e.duration,0,1))}
 /* ระบบสร้างโมเดลเรือบรรทุกสินค้า 3 ตระกูล 5 แบบ สินค้าผ้าใบ แสง LED 5750K (โคม+ลำแสง+ผิวน้ำรวมแบบ Bounded Union) ความเฉื่อย และคลื่นประจำลำ */
-import{level as centralTier}from"../core/ระบบผู้คน.js";
+const centralTier=lodTier;
 /* ค่าคงที่เฉพาะเรือบรรทุกสินค้าที่ได้รับอนุมัติ เก็บไว้จุดเดียวไม่กระจายซ้ำ */
 const CARGO_CFG={colorHex:_LE.cargo.ledColorHex,waterOffset:_LE.cargo.waterOffset,targetHullLengths:1.6,spreadRad:_LE.cargo.spreadRad,hullLength:3.8,hullWidth:.68,speedMin:.6,speedSpan:.15,tauAccMin:3,tauAccSpan:2,tauDecMin:2,tauDecSpan:1,cpaHorizon:40,maxStarboardOff:2.8,shiftDist:40,flagTiltRad:.392699};
 const CARGO_PRESETS=[
@@ -641,11 +642,13 @@ beamMesh.visible=airMesh.visible=lampMesh.visible=beaconMesh.visible=!1
 }
 function syncCargo(entry,distSq,alpha,ctx){
 const g=entry.g,ud=g.userData;
-const tier=centralTier(ud.tier??0,distSq,!1!==entry.inView&&g.visible);
-ud.tier=tier;
+const vis=!1!==entry.inView&&g.visible;
+const tier=centralTier(ud.tier??0,distSq);
+ud.tier=tier;ud.inView=vis;
+coreSpatial.upsert("cargo:"+(ud.id??entry.id??ud.presetIdx),{domain:"water",x:g.position.x,y:g.position.y,z:g.position.z,prevX:ud._px,prevZ:ud._pz,r:4.5});ud._px=g.position.x;ud._pz=g.position.z;
 const far=tier>=2;
 if(ud.cargoFar!==far){ud.cargoFar=far,ud.bodyMesh.geometry=(far?farGeos:nearGeos)[ud.presetIdx][ud.themeIdx]}
-if(3===tier)return;
+if(!vis)return;
 const now=ctx.harbourTime.value;
 if(frameStamp!==now)resetCargoFx(now);
 const gain=ctx.lighting.effectGain();
