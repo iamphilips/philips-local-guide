@@ -4,12 +4,12 @@ import{NAV_POLICY,hullSafe as _coreHullSafe,sweptHullSafe as _coreSweptHullSafe,
 /* การเดินเรือบรรทุกและหลีกเลี่ยงการชน — ใช้สถานะและตัวแปรร่วมจากแผนที่เดิม */
 export function*open(t){
 /* การเดินเรือบรรทุกและหลีกเลี่ยงการชน */
-function e(){_corReady=!1;_narrowLock=null;_coreBuildLanes(t)}Object.defineProperties(t,{at:{get:()=>a},sailing:{get:()=>n},buildLanes:{get:()=>e,set:t=>{e=t}},updateCargo:{get:()=>r,set:t=>{r=t}}}),yield;
+function e(){_corReady=!1;_coreBuildLanes(t)}Object.defineProperties(t,{at:{get:()=>a},sailing:{get:()=>n},buildLanes:{get:()=>e,set:t=>{e=t}},updateCargo:{get:()=>r,set:t=>{r=t}}}),yield;
 /* ระบบความปลอดภัยเดินเรือร่วม: Dynamic Ship Domain, Predictive Crossing Reservation, Safe Gate, Narrow Channel และสุ่มเรือประจำเซสชัน */
 const _p0=new t.THREE.Vector3,_p1=new t.THREE.Vector3,_p2=new t.THREE.Vector3,_p3=new t.THREE.Vector3,_p4=new t.THREE.Vector3;
 const _HW=NAV_POLICY.envelopes.cargo.hw,_HBOW=NAV_POLICY.envelopes.cargo.bow,_HSTERN=NAV_POLICY.envelopes.cargo.stern,_EXTRA_CLR=NAV_POLICY.extraClearance,_FHW=NAV_POLICY.envelopes.ferry.hw,_FBOW=NAV_POLICY.envelopes.ferry.bow,_FSTERN=NAV_POLICY.envelopes.ferry.stern,_FHL=Math.max(_FBOW,_FSTERN);
 const _COR_N=176,_corMaxR=[new Float32Array(_COR_N+1),new Float32Array(_COR_N+1)],_corBaseOk=[new Uint8Array(_COR_N+1),new Uint8Array(_COR_N+1)];
-let _corReady=!1,_corWaterKey=-9999,_corLaneRef=null,_decTick=0,_narrowLock=null,_navSeq=1;
+let _corReady=!1,_corWaterKey=-9999,_corLaneRef=null,_decTick=0,_navSeq=1;
 /* สร้างเมล็ดสุ่มประจำเซสชัน 1 ครั้งต่อการเปิดหน้าเว็บ (ไม่สุ่มซ้ำรายเฟรมหรือตามมุมกล้อง) */
 const _makeSessionSeed=()=>{try{if(globalThis.crypto?.getRandomValues){const b=new Uint32Array(1);globalThis.crypto.getRandomValues(b);return(b[0]^Date.now())>>>0}}catch{}return(Date.now()^Math.floor(Math.random()*4294967295))>>>0};
 let _rngState=_makeSessionSeed();
@@ -158,9 +158,10 @@ const wy=t.getWaterY();
 if(n&&t.cargoBoot&&!t.draining.length&&_corReady){t.cargoBoot=!1;_bootSessionFleet(a,wy)}
 const runPlan=(_decTick++%2===0);
 /* ปลดล็อกช่องแคบเมื่อเรือเจ้าของสิทธิ์ผ่านพ้นช่วงแคบไปแล้ว */
-if(_narrowLock){
-const own=_narrowLock.owner;
-if(!own||!own.active||!own.g.visible||(own.s-_narrowLock.exitS)*own.dir>_HSTERN+_EXTRA_CLR+4)_narrowLock=null
+let _nl=t.navTraffic.getNarrowLock();
+if(_nl){
+const own=_nl.owner;
+if(!own||!own.active||(own.s-_nl.exitS)*own.dir>_HSTERN+_EXTRA_CLR+4){t.navTraffic.setNarrowLock(null);_nl=null}
 }
 for(const o of t.cargoFleet){
 if(!o.active&&!o.g.visible)continue;
@@ -171,6 +172,19 @@ let cap=baseTgt;
 for(const u of t.cargoFleet){if(u===o||(!u.active&&!u.g.visible)||u.dir!==o.dir)continue;const gap=(u.s-o.s)*o.dir;if(gap>0&&gap<94)cap=Math.min(cap,Math.max(0,(u.curSpeed??t.speed)*Math.min(1,(gap-18)/76)))}
 /* ยอมให้เรือข้ามฟากที่ได้รับสิทธิ์จองเส้นทางและกำลังข้ามร่องน้ำพ้นทางก่อน */
 cap=t.navTraffic.cargoYieldCap(o,cap);
+const _exIvs=t._navCorridorMeta?.exclusiveIntervals;
+if(_exIvs?.length){
+ const _li=o.dir>0?0:1;
+ for(const _iv of _exIvs){
+  const _r=_li===0?_iv.lane0:_iv.lane1,entry=_li===0?_r[0]:_r[1],exit=_li===0?_r[1]:_r[0];
+  const dEnt=(entry-o.s)*o.dir,dExt=(exit-o.s)*o.dir;
+  if(dExt<-_HSTERN-_EXTRA_CLR)continue;
+  if(dEnt<26){
+   if(!_nl){_nl={owner:o,exitS:exit};t.navTraffic.setNarrowLock(_nl)}
+   else if(_nl.owner!==o){cap=dEnt<=4?0:Math.min(cap,baseTgt*Math.max(0,(dEnt-4)/22))}
+  }
+ }
+}
 const av=o.av||(o.av={state:"CRUISE",curOff:0,startOff:0,tgtOff:0,dist:0,lock:null,wait:0}),cur0=o.curSpeed??baseTgt;
 if(runPlan){
 let risk=!1,threat=null,minSep=1e9,cpaT=0;
@@ -204,12 +218,13 @@ else{
 /* Narrow Channel Traffic Arbitration: สวนกันไม่ได้ในช่องแคบ ให้ผ่านทีละทิศทางตามลำดับถึงก่อน/ID คงที่ */
 av.state="APPROACH",av.lock=threat;
 const sMeet=o.s+cur0*cpaT*o.dir;
-if(!_narrowLock){
+if(!_nl){
 const win=o._navId<threat._navId;
 const own=win?o:threat;
-_narrowLock={owner:own,exitS:own===o?(sMeet+o.dir*18):(threat.s+(threat.curSpeed??t.speed)*cpaT*threat.dir+threat.dir*18)}
+_nl={owner:own,exitS:own===o?(sMeet+o.dir*18):(threat.s+(threat.curSpeed??t.speed)*cpaT*threat.dir+threat.dir*18)};
+t.navTraffic.setNarrowLock(_nl)
 }
-if(_narrowLock&&_narrowLock.owner!==o){
+if(_nl&&_nl.owner!==o){
 const holdGap=(sMeet-o.s)*o.dir-24;
 cap=holdGap<=2?0:Math.min(cap,baseTgt*Math.min(.55,holdGap/24))
 }else{cap=Math.min(cap,baseTgt*.55)}
