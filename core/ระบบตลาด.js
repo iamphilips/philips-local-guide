@@ -1,3 +1,4 @@
+import{LIGHTING_MARKET as _LM}from"./ระบบแสง.js";
 /* อ่านเฉพาะสามเหลี่ยมในบริเวณตลาด ไม่เขียนทับเมชถนน ตลิ่ง หรือท่า */
 export function marketSurface(THREE,road,land,ports,line,start,end,water,piers){
  if(!road||!land||!ports?.length||!line.length)return null;
@@ -1069,7 +1070,7 @@ C.push(tmpCol.r,tmpCol.g,tmpCol.b);
 }
 };
 const rngTone=makeRng(seed,0xb02177);
-const tones=[[0xffe6c2,[1,.86,.69]],[0xfff4de,[1,.94,.84]],[0xf3f7ff,[.88,.94,1]]];
+const tones=_LM.tones;
 let tone,missingSupport=false;
 const pushLocal=(geo,ox,oy,oz,cs,sn,yaw,lx,ly,lz,sx,sy,sz,hex,rx=0,rz=0,P=solidPos,C=solidCol)=>{
 const pt=xform(ox,oy,oz,cs,sn,lx,ly,lz);
@@ -1093,7 +1094,7 @@ const UMB_RAINBOW=[0xd6342a,0xeab518,0x2d8a4e,0x2359a8,0xd93878,0x38bcc8];
 const WOOD_COLORS=[0xebcca8,0xf8f0dc,0xd6be95];
 const CRATE_COLORS=[0x2564eb,0xeab518,0xdc2626,0x16a34a];
 const CLOTH_COLORS=[0xe11d48,0x2563eb,0xf59e0b,0x10b981,0xf4f4f5,0x7c3aed,0xf97316,0x14b8a6];
-const WARM_BULB=0xfff4c4,LANTERN_GLOW=0xffdd88,EMBER_COL=0xff4d1a;
+const WARM_BULB=0xfff4c4,LANTERN_GLOW=0xffdd88,EMBER_COL=_LM.stallLamp.emberColor;
 const grillPts=[];
 const vendorSpots=[];
 const shopSpots=[];
@@ -1333,7 +1334,7 @@ pushLocal(unitIco,ox,oy,oz,cs,sn,yaw,faceDir*.065,.345,0,.028,.030,.028,WARM_BUL
 }
 const vp=xform(ox,oy,oz,cs,sn,vendorLocalX,0,vendorLocalZ);
 const footY=groundY(vp[0],vp[2]),seatTopWorld=vendorSeated?footY+.077:null;
-marketFixtures.push({id:st.stallId+"_lamp",x:lamp.x,y:lamp.y,z:lamp.z,r:.25,alpha:.62,tint:tone[1]});
+marketFixtures.push({id:st.stallId+"_lamp",x:lamp.x,y:lamp.y,z:lamp.z,r:_LM.stallLamp.r,alpha:_LM.stallLamp.alpha,tint:tone[1]});
 vendorSpots.push({x:vp[0],y:footY,seatTopWorld,z:vp[2],yaw:yaw+(faceDir>0?.5*Math.PI:-.5*Math.PI),isBBQ:st.product==="grilled",seated:vendorSeated,stall:st});
 const sp=xform(ox,oy,oz,cs,sn,faceDir*(hw+.17),0,0);
 shopSpots.push({x:sp[0],z:sp[2],faceYaw:yaw+(faceDir>0?-.5*Math.PI:.5*Math.PI)});
@@ -1613,11 +1614,11 @@ const tilt=Math.atan2(source.y-target.y,Math.hypot(chosenSpot.px,chosenSpot.pz))
 const axis=target.clone().sub(source).normalize();
 const lens=source.clone().addScaledVector(axis,.068);
 for(const [P,C] of [[solidPos,solidCol],[coarsePos,coarseCol]]){
- pushGeo(unitCyl,chosenSpot.wx,chosenSpot.baseY+poleH/2,chosenSpot.wz,.027,poleH,.027,0x344052,0,0,0,P,C);
- pushGeo(unitBox,source.x,source.y,source.z,.21,.13,.13,0x334155,lampYaw,tilt,0,P,C);
+ pushGeo(unitCyl,chosenSpot.wx,chosenSpot.baseY+poleH/2,chosenSpot.wz,.027,poleH,.027,_LM.spotlight.poleColor,0,0,0,P,C);
+ pushGeo(unitBox,source.x,source.y,source.z,.21,.13,.13,_LM.spotlight.housingColor,lampYaw,tilt,0,P,C);
 }
-pushGeo(unitBox,lens.x,lens.y,lens.z,.17,.095,.012,0xfff4df,lampYaw,tilt,0,bulbPos,bulbCol);
-spot={id:marketId+"_bp_spot",x:lens.x,y:lens.y,z:lens.z,r:.42,alpha:.75,tint:[1,.96,.88],axis};
+pushGeo(unitBox,lens.x,lens.y,lens.z,.17,.095,.012,_LM.spotlight.lensColor,lampYaw,tilt,0,bulbPos,bulbCol);
+spot={id:marketId+"_bp_spot",x:lens.x,y:lens.y,z:lens.z,r:_LM.spotlight.r,alpha:_LM.spotlight.alpha,tint:[..._LM.spotlight.tint],axis};
 marketFixtures.push(spot);
 spotlightAudit={status:"PLACED",mode:chosenSpot.mode,wx:+chosenSpot.wx.toFixed(3),baseY:+chosenSpot.baseY.toFixed(3),wz:+chosenSpot.wz.toFixed(3),disp:+chosenSpot.disp.toFixed(3),rejectedCount:spotRejected.length};
 }else{
@@ -1804,7 +1805,7 @@ recvSurf={roadTris,landTris,sampleAtXZ:(x,z)=>{const r=qG(rGrid,x,z),l=qG(lGrid,
 const glowFixtures=marketFixtures.filter(f=>f!==spot);
 const fixCell=1.5,fixBin=new Map,unsupportedGlowFixtures=[];
 for(const f of glowFixtures){
-const rr=f.r+.68,x0=Math.floor((f.x-rr)/fixCell),x1=Math.floor((f.x+rr)/fixCell),z0=Math.floor((f.z-rr)/fixCell),z1=Math.floor((f.z+rr)/fixCell);
+const rr=f.r+_LM.glow.radiusPad,x0=Math.floor((f.x-rr)/fixCell),x1=Math.floor((f.x+rr)/fixCell),z0=Math.floor((f.z-rr)/fixCell),z1=Math.floor((f.z+rr)/fixCell);
 for(let gx=x0;gx<=x1;gx++)for(let gz=z0;gz<=z1;gz++){const k=gx+","+gz;let b=fixBin.get(k);if(!b){b=[];fixBin.set(k,b)}b.push(f)}
 if(!recvSurf.sampleAtXZ(f.x,f.z))unsupportedGlowFixtures.push({id:f.id,x:+f.x.toFixed(3),z:+f.z.toFixed(3)});
 }
@@ -1816,10 +1817,10 @@ const b=fixBin.get(Math.floor(x/fixCell)+","+Math.floor(z/fixCell));
 if(!b)return{w:0,t:tones[1][1]};
 let best=0,tint=tones[1][1];
 for(let i=0;i<b.length;i++){
-const f=b[i],dx=x-f.x,dz=z-f.z,r=f.r+.68,d=1-(dx*dx+dz*dz)/(r*r);
+const f=b[i],dx=x-f.x,dz=z-f.z,r=f.r+_LM.glow.radiusPad,d=1-(dx*dx+dz*dz)/(r*r);
 if(d>best){best=d;tint=f.tint}
 }
-return{w:.31*best*best,t:tint};
+return{w:_LM.glow.falloffGain*best*best,t:tint};
 };
 const triHitsFixture=t=>{
 const x0=Math.floor(t.minX/fixCell),x1=Math.floor(t.maxX/fixCell),z0=Math.floor(t.minZ/fixCell),z1=Math.floor(t.maxZ/fixCell);
@@ -1840,14 +1841,14 @@ for(let j=0;j<=nSub-i;j++){
 const v=j/nSub,w=1-u-v;
 const px=u*t.x0+v*t.x1+w*t.x2,py=u*t.y0+v*t.y1+w*t.y2,pz=u*t.z0+v*t.z1+w*t.z2;
 const ev=evalLight(px,pz);
-gridX.push(px+t.nx*.012);gridY.push(py+t.ny*.012);gridZ.push(pz+t.nz*.012);
+gridX.push(px+t.nx*_LM.glow.offset);gridY.push(py+t.ny*_LM.glow.offset);gridZ.push(pz+t.nz*_LM.glow.offset);
 gridW.push(ev.w);gridT.push(ev.t);
 }
 }
 const emitTri=(a,b,c)=>{
-if(gridW[a]<=.003&&gridW[b]<=.003&&gridW[c]<=.003)return;
+if(gridW[a]<=_LM.glow.alphaDiscard&&gridW[b]<=_LM.glow.alphaDiscard&&gridW[c]<=_LM.glow.alphaDiscard)return;
 if(!t.isRoad){
-const cx=(gridX[a]+gridX[b]+gridX[c])/3,cy=(gridY[a]+gridY[b]+gridY[c])/3-.012,cz=(gridZ[a]+gridZ[b]+gridZ[c])/3;
+const cx=(gridX[a]+gridX[b]+gridX[c])/3,cy=(gridY[a]+gridY[b]+gridY[c])/3-_LM.glow.offset,cz=(gridZ[a]+gridZ[b]+gridZ[c])/3;
 const rd=recvSurf.queryRoad(cx,cz);
 if(rd&&rd.y>=cy-.02)return;
 }
@@ -1869,10 +1870,10 @@ g.setAttribute("position",new THREE.Float32BufferAttribute(pos,3));
 g.setAttribute("aTone",new THREE.Float32BufferAttribute(tints,3));
 g.setAttribute("aSpill",new THREE.Float32BufferAttribute(weight,1));
 g.setIndex(idx);ownedGeos.push(g);
-const m=new THREE.Mesh(g,glowMat);m.name=name;m.renderOrder=5;ownedMeshes.add(m);root.add(m);
+const m=new THREE.Mesh(g,glowMat);m.name=name;m.renderOrder=_LM.glow.renderOrder;ownedMeshes.add(m);root.add(m);
 return m;
 }
-const glowNearMesh=buildGlowMesh(.135,"market-glow-near"),glowFarMesh=buildGlowMesh(.28,"market-glow-far");
+const glowNearMesh=buildGlowMesh(_LM.glow.nearRes,"market-glow-near"),glowFarMesh=buildGlowMesh(_LM.glow.farRes,"market-glow-far");
 glowFarMesh.visible=false;
 const unregMarketGlow=typeof p.lighting?.registerMarketGlow==="function"?p.lighting.registerMarketGlow(marketId,marketFixtures):null;
 
