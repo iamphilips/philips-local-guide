@@ -1,6 +1,6 @@
 import{coreSpatial,lodTier}from"../core/เขตควบคุมพื้นที่.js";
 import{LIGHTING_EFFECTS as _LE}from"../core/ระบบแสง.js";
-import{NAV_POLICY,sweptHullSafe as _coreSweptHullSafe,buildCertifiedCargoLanes as _coreBuildLanes,createNavTraffic as _coreCreateNavTraffic,integrateCargoSpeed as _integrateCargoSpeed,runNavigationCatchUp as _runNavCatchUp,ensureCargoCorridor as _coreEnsureCorridor,isCargoCorridorReady as _coreCorridorReady,isCargoCorridorBroadSafe as _coreBroadSafe,ensureWaterWetMask as _coreEnsureWetMask}from"../core/ระบบเดินเรือ.js";
+import{NAV_POLICY,sweptHullSafe as _coreSweptHullSafe,buildCertifiedCargoLanes as _coreBuildLanes,createNavTraffic as _coreCreateNavTraffic,integrateCargoSpeed as _integrateCargoSpeed,ensureCargoCorridor as _coreEnsureCorridor,isCargoCorridorReady as _coreCorridorReady,isCargoCorridorBroadSafe as _coreBroadSafe,ensureWaterWetMask as _coreEnsureWetMask}from"../core/ระบบเดินเรือ.js";
 /* การเดินเรือบรรทุกและหลีกเลี่ยงการชน — ส่งต่อการตัดสินใจจราจรและเกณฑ์ความปลอดภัยทั้งหมดให้ core/ระบบเดินเรือ.js */
 export function*open(t){
 /* การเดินเรือบรรทุกและหลีกเลี่ยงการชน */
@@ -45,7 +45,7 @@ placed.push(boat)
 };
 function r(e,n,r){
 if(!t.cargoLanes.length||!t._navCorridorMeta?.certified)return;
-const _cu=_runNavCatchUp(t,e,{maxStep:.25,laneFrame:_laneFrame,cargoFleet:t.cargoFleet,ferryFleet:t.ferryFleet});e=_cu.dt;
+
 _ensureCorridor();
 const a=2===t.loadLevel?3:r?5:6;
 if(n&&t.cargoBoot&&!t.draining.length&&_coreCorridorReady(t)){t.cargoBoot=!1;_bootSessionFleet(a)}
@@ -68,7 +68,7 @@ else if("CRUISE"===act.type){av.state="CRUISE",av.lock=null,av.zoneId=null}
 const _ig=_integrateCargoSpeed(cur0,dec.cap,e,ud.tauAcc,ud.tauDec,ud.cargoFrac);
 let cur=_ig.v1,sNext=o.s+_ig.dist*o.dir,offNext=av.curOff,latSlope=0,nextState=av.state,nextDist=av.dist;
 if("SHIFT"===av.state||"RECOVER"===av.state){
-nextDist=av.dist+cur*e;
+nextDist=av.dist+_ig.dist;
 const uQ=Math.min(1,nextDist/cm.shiftDist),sQ=uQ*uQ*uQ*(uQ*(6*uQ-15)+10),dsQ=30*uQ*uQ*(1-uQ)*(1-uQ)/cm.shiftDist;
 offNext=av.startOff+(av.tgtOff-av.startOff)*sQ,latSlope=(av.tgtOff-av.startOff)*dsQ;
 if(uQ>=1){offNext=av.tgtOff,nextState="SHIFT"===av.state?"PASSING":"CRUISE"}
@@ -82,12 +82,13 @@ const rxN=-_p2.z,rzN=_p2.x,cxN=_p0.x+rxN*offNext,czN=_p0.z+rzN*offNext;
 const ydN=Math.atan2(-latSlope,1),cN=Math.cos(ydN),sN=Math.sin(ydN);
 const fxN=_p2.x*cN-_p2.z*sN,fzN=_p2.x*sN+_p2.z*cN;
 const stepSafe=_coreCorridorReady(t)&&_coreSweptHullSafe(t,prevX,prevZ,_p4.x,_p4.z,cxN,czN,fxN,fzN,"cargo");
-if(!stepSafe){
+if(!t.navTraffic.stepClear(cxN,czN,fxN,fzN)){cur=0;sNext=o.s;offNext=av.curOff;latSlope=0;nextDist=av.dist;nextState=av.state}
+else if(!stepSafe){
 if(Math.abs(av.curOff)>1e-4&&t.navTraffic.isTransitionSafe(o.path,o.s,o.dir,av.curOff,0,cm.shiftDist,tr.recoverHoldSpan)){
 nextState="RECOVER",av.startOff=av.curOff,av.tgtOff=0,nextDist=0,av.lock=null,sNext=o.s,offNext=av.curOff,latSlope=0
 }else{
 const brk=t.navTraffic.computeBrakingEnvelope(cur,ud.tauDec,ud.cargoFrac,e,0);
-cur=cur*Math.exp(-e/Math.max(cm.minTau,brk.tau)),sNext=o.s,offNext=av.curOff,latSlope=0,nextDist=av.dist
+cur=cur*Math.exp(-e/Math.max(cm.minTau,brk.tau)),sNext=o.s,offNext=av.curOff,latSlope=0,nextDist=av.dist,nextState=av.state
 }
 }}
 o.curSpeed=cur,o.s=sNext,o.age+=e,av.curOff=offNext,av.state=nextState,av.dist=nextDist;
@@ -105,7 +106,7 @@ const pickBoat=free[Math.floor(_navRng()*free.length)];
 const dOrder=_navRng()<.5?[1,-1]:[-1,1];
 for(const d of dOrder){
 const entryS=-d*t.runLength;
-if(g.every(u=>u.dir!==d||t.runLength+u.s*d>tr.followingSlowStart)&&_broadSafe(d,entryS+d*4,entryS+d*10,0)){
+if(t.navTraffic.canSpawnCargoAt(entryS,d,g,t.ferryFleet)&&g.every(u=>u.dir!==d||t.runLength+u.s*d>tr.followingSlowStart)&&_broadSafe(d,entryS+d*4,entryS+d*10,0)){
 o(pickBoat,entryS,d),t.placeBoat(pickBoat.g,pickBoat.path,d>0?0:1,d),pickBoat.renderAlpha=0,t.fadeObject(pickBoat.g,0);break
 }}}const a=(e,o)=>e.path.getPointAt(t.THREE.MathUtils.clamp(o/e.duration,0,1))}
 /* ระบบสร้างโมเดลเรือบรรทุกสินค้า 3 ตระกูล 5 แบบ สินค้าผ้าใบ แสง LED 5750K (โคม+ลำแสง+ผิวน้ำรวมแบบ Bounded Union) ความเฉื่อย และคลื่นประจำลำ */
