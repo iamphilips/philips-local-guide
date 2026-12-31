@@ -1,6 +1,6 @@
 import{coreSpatial,lodTier}from"../core/เขตควบคุมพื้นที่.js";
 import{LIGHTING_EFFECTS as _LE}from"../core/ระบบแสง.js";
-import{NAV_POLICY,hullSafe as _coreHullSafe,sweptHullSafe as _coreSweptHullSafe,obbOverlap as _coreObbOverlap,buildCertifiedCargoLanes as _coreBuildLanes,createNavTraffic as _coreCreateNavTraffic,catchUpVesselVoyage as _coreCatchUp,applyCargoCatchUp as _coreApplyCargoCatchUp,isNavCacheValid as _coreNavValid}from"../core/ระบบเดินเรือ.js";
+import{NAV_POLICY,hullSafe as _coreHullSafe,sweptHullSafe as _coreSweptHullSafe,obbOverlap as _coreObbOverlap,buildCertifiedCargoLanes as _coreBuildLanes,createNavTraffic as _coreCreateNavTraffic,integrateCargoSpeed as _integrateCargoSpeed,runNavigationCatchUp as _runNavCatchUp,isNavCacheValid as _coreNavValid}from"../core/ระบบเดินเรือ.js";
 /* การเดินเรือบรรทุกและหลีกเลี่ยงการชน — ใช้สถานะและตัวแปรร่วมจากแผนที่เดิม */
 export function*open(t){
 /* การเดินเรือบรรทุกและหลีกเลี่ยงการชน */
@@ -151,7 +151,7 @@ placed.push(boat)
 };
 function r(e,n,r){
 if(!t.cargoLanes.length||!t._navCorridorMeta?.certified)return;
-const _cu=_coreCatchUp(e,.25);if(_cu.catchUp&&_cu.analyticAdvance>0)_coreApplyCargoCatchUp(t,t.cargoFleet,_cu.analyticAdvance,_laneFrame);e=_cu.dt;
+const _cu=_runNavCatchUp(t,e,{maxStep:.25,laneFrame:_laneFrame,cargoFleet:t.cargoFleet,ferryFleet:t.ferryFleet});e=_cu.dt;
 _ensureCorridor();
 const a=2===t.loadLevel?3:r?5:6;
 const wy=t.getWaterY();
@@ -236,12 +236,11 @@ if(av.lock&&(av.lock.active||av.lock.g.visible)){const rx=av.lock.g.position.x-p
 if(cleared&&_transitionSafe(o.path,o.s,o.dir,av.curOff,0,CARGO_CFG.shiftDist,4)){av.state="RECOVER",av.startOff=av.curOff,av.tgtOff=0,av.dist=0,av.lock=null}
 }else if("APPROACH"===av.state){av.state="CRUISE",av.lock=null}
 }else if("APPROACH"===av.state){
-if(_narrowLock&&_narrowLock.owner!==o)cap=Math.min(cap,baseTgt*.25);else cap=Math.min(cap,baseTgt*.55)
+if(_nl&&_nl.owner!==o)cap=Math.min(cap,baseTgt*.25);else cap=Math.min(cap,baseTgt*.55)
 }
-let cur=cur0;const loadM=1+.5*Math.max(0,Math.min(1,ud.cargoFrac??0)),tau=(cap>=cur?ud.tauAcc??4:ud.tauDec??2.5)*loadM;
-cur=cap<cur&&cap<baseTgt?cur+(cap-cur)*(1-Math.exp(-e/Math.max(.1,tau))):cur+(cap-cur)*(1-Math.exp(-e/Math.max(.1,tau)));
-if(cap===0&&cur<.02)cur=0;
-let sNext=o.s+cur*o.dir*e,offNext=av.curOff,latSlope=0,nextState=av.state,nextDist=av.dist;
+const _ig=_integrateCargoSpeed(cur0,cap,e,ud.tauAcc,ud.tauDec,ud.cargoFrac);
+let cur=_ig.v1;
+let sNext=o.s+_ig.dist*o.dir,offNext=av.curOff,latSlope=0,nextState=av.state,nextDist=av.dist;
 if("SHIFT"===av.state||"RECOVER"===av.state){
 nextDist=av.dist+cur*e;
 const uQ=Math.min(1,nextDist/CARGO_CFG.shiftDist),sQ=uQ*uQ*uQ*(uQ*(6*uQ-15)+10),dsQ=30*uQ*uQ*(1-uQ)*(1-uQ)/CARGO_CFG.shiftDist;
