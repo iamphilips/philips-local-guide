@@ -1,9 +1,10 @@
 /* ระบบแอนิเมชันผู้ฅนส่วนกลาง — ท่าทางผู้ฅนและแรงตอบสนองของบ้านลม (ใช้ผลลัพธ์แบบ Pool ประจำตัวผู้ฅน ไม่สร้าง Object ใหม่ทุกเฟรม) */
+export const HUMAN_STRIDE=.85;
 export function createHumanPose(){
  return{gesture:0,phase:0,lean:0,shift:0,stride:0,sit:0,handR:0,handL:0,selling:!1};
 }
 
-import{catchUpInterval}from"./เขตควบคุมพื้นที่.js";
+import{CORE_POLICY,catchUpInterval}from"./เขตควบคุมพื้นที่.js";
 
 /* รหัสที่อนุมัติเท่านั้น ผู้ขายและลูกค้าอ่านช่วงเดียวกันจากเวลาเริ่มของร้าน
    ตัวเลขเวลาเป็นวินาทีจำลอง ห้ามสะสมจำนวนเฟรมหรือตั้งเวลาแยก */
@@ -66,7 +67,7 @@ function gesture(ow,ag,now,o){
 
 export function evalMarketHumanPose(ow,ag,tier,out,dt=.016,now=0){
  const o=out||createHumanPose(),isVendor=ow.kind==="vendor",isChild=ow.kind==="child";
- const stepDt=Math.max(0,Math.min(.25,dt||0));
+ const stepDt=Math.max(0,Math.min(CORE_POLICY.humanTime.maxStep,dt||0));
  const sit=isVendor?+!!ow.seated:isChild&&(ow.state==="slide"||ow.state==="sit")?1:(ow.sit||0);
  const climbing=isChild&&ow.state==="climb";
  let stride=0;
@@ -77,7 +78,7 @@ export function evalMarketHumanPose(ow,ag,tier,out,dt=.016,now=0){
   const stopped=now-(ow.lastPoseTime??now)>.3?0:prev*Math.exp(-10*stepDt);
   ow.lastPoseTime=now;
   ow._strideBlend=sit>=.5?0:moving?1:stopped<.001?0:stopped;
-  stride=Math.sin(ow.gait||0)*.85*ow._strideBlend;
+  stride=Math.sin(ow.gait||0)*HUMAN_STRIDE*ow._strideBlend;
  }
  o.shift=o.lean=o.phase=0;o.stride=stride;o.sit=sit;
  o.handR=climbing?.52+.4*Math.sin(ow.gait||0):ag.arm||0;

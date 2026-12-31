@@ -1,4 +1,4 @@
-import{CORE_POLICY,lodTier}from"./เขตควบคุมพื้นที่.js";
+import{CORE_POLICY,lodTier,stepHumanTime}from"./เขตควบคุมพื้นที่.js";
 import{holdBalloon,balloonHand}from"./ระบบลูกโป่ง.js";
 import{getAppearance,stepPropOpacity}from"./ระบบเครื่องแต่งกาย.js";
 import{talk as e,talkGroup as tg,turn as t,leave as a,isConversing as ic}from"./ระบบภาษา.js";
@@ -71,7 +71,7 @@ export function cancel(e){n(e),a(e),e.slot?.client===e&&(e.slot.client=null),e.c
 /* แผนชีวิตผูกกับ generation เดียว ไม่เริ่มเวลาใหม่เมื่อเปลี่ยน LOD */
 export const world={seconds:0,mode:null,epoch:0};
 export function beginHumanFrame(dt,mode){
- world.seconds+=Math.max(0,Math.min(.5,dt||0));world.mode=world.worldMode=mode;world.epoch++;
+ world.seconds+=Math.max(0,Math.min(CORE_POLICY.humanTime.maxElapsed,dt||0));world.mode=world.worldMode=mode;world.epoch++;
 }
 const steps={visitor:["enter","browse","turn","return","exit"],vendor:["stay","offer","serve","rest"],child:["enter","play","climb","sit","slide","exit"],camp:["arrive","sit","talk","leave"],pilot:["launch","fly","land"],boat:["wait","board","sit","disembark","leave"]};
 function life(e){
@@ -102,7 +102,10 @@ export function events(e,t){
  }
  if(e.queue){const a=e.queue;!a.active||e.busy||t>=e.until?n(e):a.client||(n(e),trade(e,a,t))}if(e.slot){const n=e.slot;if(e.peerGen!==n.gen||!n.active||n.client!==e||n.partner!==e||n.busy||e.busy)return void cancel(e);e.action=t<e.deadline-.6?"select":"pay",n.action=t<e.deadline-.6?"offer":"receive",t>=e.deadline&&(n.client=null,e.slot=null,e.item=1,a(e),e.deadline=t+2.6,e.action="eat")}e.item&&e.deadline&&t>=e.deadline&&(e.item=0,e.deadline=0,e.action="idle",e.aim=0),(e.partner||e.conv)&&(!ic(e)||t>=e.talkUntil)&&a(e)}
 /*! สะสมเศษรอบจากเวลาจำลอง ไม่ผูกกับจำนวนเฟรม และตรวจเหตุการณ์สำคัญทันทีแม้หลุดจอ */
-export function think(e,a,n,i,l,inView=!0){if(e.active){const _t=n===2?2:n===1?1:0;
+export function think(e,a,n,i,l,inView=!0){
+ if(!e.active)return;
+ if(a>CORE_POLICY.humanTime.maxStep)return stepHumanTime(a,(dt,left)=>think(e,dt,n,i-left,l,inView));
+ const _t=n===2?2:n===1?1:0;
  if(e.plan?.role==="camp")e.plan.cursor=e.partner||e.conv?2:1;
  if(e.plan?.role==="pilot")e.plan.cursor=e.group?.exit?2:1;
  if(e.plan?.role==="boat"){
@@ -117,7 +120,7 @@ export function think(e,a,n,i,l,inView=!0){if(e.active){const _t=n===2?2:n===1?1
   balloonHand(e,e.pos.x-.124*ps*Math.cos(yaw),e.pos.y+.24*ps,e.pos.z+.124*ps*Math.sin(yaw),ps,e.look.opacity*(e.alpha??1))
  }
 }
-const _hz=inView?(rates[_t]||0):CORE_POLICY.rates.offscreen;if(events(e,i),e.tier=_t,e.inView=!!inView,_hz>0){e.remaining+=Math.min(.5,Math.max(0,a))*_hz;if(e.remaining>=1-1e-9){const c=Math.min(5,Math.floor(e.remaining+1e-9));e.remaining-=c;for(let o=c-1;o>=0;o--){e.ticks++;l&&l(e,i);const r=t(e,i);e.market&&(e.slot||e.client)?e.action=r>0?"talk":r<0?"listen":"idle":e.queue||e.slot||e.client||(e.action=e.busy?"work":r>0?"talk":r<0?"listen":e.item?2===e.item?"drink":"eat":"idle"),e.aim=_t>=2||e.busy?0:r>0?.65:r<0?.12:e.item?.98:0}}}else if(!inView){e.partner||e.conv||e.item||(e.aim=0)}inView&&_t<2&&(e.arm+=(e.aim-e.arm)*(1-Math.exp(-7*a)))}}
+const _hz=inView?(rates[_t]||0):CORE_POLICY.rates.offscreen;if(events(e,i),e.tier=_t,e.inView=!!inView,_hz>0){e.remaining+=Math.max(0,a)*_hz;if(e.remaining>=1-1e-9){const c=Math.min(5,Math.floor(e.remaining+1e-9));e.remaining-=c;for(let o=c-1;o>=0;o--){e.ticks++;l&&l(e,i);const r=t(e,i);e.market&&(e.slot||e.client)?e.action=r>0?"talk":r<0?"listen":"idle":e.queue||e.slot||e.client||(e.action=e.busy?"work":r>0?"talk":r<0?"listen":e.item?2===e.item?"drink":"eat":"idle"),e.aim=_t>=2||e.busy?0:r>0?.65:r<0?.12:e.item?.98:0}}}else if(!inView){e.partner||e.conv||e.item||(e.aim=0)}inView&&_t<2&&(e.arm+=(e.aim-e.arm)*(1-Math.exp(-7*a)))}
 export function level(e,t){return lodTier(e,t)}
 /*! หมุนตัวเข้าหามุมเป้าหมายด้วยมุมสั้นที่สุด จำกัดอัตราเร็วเชิงมุมไม่เกิน 2π/3 rad/s (ไม่วาร์ป 180° และไม่สไลด์ข้าง) */
 export function smoothTurn(e,targetHeading,dt,maxRate=2*Math.PI/3){const c=Number.isFinite(e.heading)?e.heading:targetHeading,s=Math.atan2(Math.sin(targetHeading-c),Math.cos(targetHeading-c)),u=Math.max(0,maxRate)*Math.max(0,dt||0);return e.heading=c+Math.max(-u,Math.min(u,s))}

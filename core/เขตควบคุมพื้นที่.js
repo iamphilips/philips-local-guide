@@ -20,7 +20,11 @@ export const CORE_POLICY=_F({
   standard:_F({b0:28,h0:2,b1:46,h1:4,in1:900,out0:676,in2:2500,out1:1764}),
   nessie:_F({b0:70,h0:4,b1:185,h1:8,in1:5476,out0:4356,in2:37249,out1:31329})
  }),
+ humanTime:_F({maxElapsed:30,maxStep:.25}),
  rates:_F({
+  pier:_F({near:12,mid:6,far:4}),
+  air:_F({near:25,mid:15,far:9,hidden:2}),
+  landmarkCap:_F([12,10,7]),
   human:_F([5,.2,0]),
   market:_F([12,8,4]),marketHidden:1,
   childActivity:_F([.1,.1,0]),
@@ -187,3 +191,38 @@ export function createCoreScheduler(spatial){
 
 export const coreSpatial=createSpatialIndex();
 export const coreScheduler=createCoreScheduler(coreSpatial);
+
+/* เวลาเดียวต่อกลุ่มในเฟรมเดิม รับเวลาที่ผ่านไปหรือผลต่างนาฬิกาเพียงครั้งเดียว */
+export function createHumanClock(){
+ return {at:coreScheduler.clock.simTime,frame:-1,token:undefined,seconds:0};
+}
+export function humanElapsed(state,raw,token){
+ const clock=coreScheduler.clock,limit=CORE_POLICY.humanTime.maxElapsed;
+ const delta=catchUpInterval(state.at,clock.simTime,limit);
+ state.at=clock.simTime;
+ if(clock.paused||token!==undefined&&token===state.token||clock.frameId>0&&state.frame===clock.frameId)return 0;
+ state.frame=clock.frameId;
+ if(token!==undefined)state.token=token;
+ const elapsed=Math.min(limit,Math.max(delta,Number.isFinite(raw)?raw:0));
+ state.seconds+=elapsed;
+ return elapsed;
+}
+export function stepHumanTime(dt,step){
+ const {maxElapsed,maxStep}=CORE_POLICY.humanTime;
+ let left=Number.isFinite(dt)?Math.max(0,Math.min(dt,maxElapsed)):0,count=0;
+ do{
+  const part=Math.min(left,maxStep);
+  left-=part;count++;
+  if(step(part,left)===false)break;
+ }while(left>1e-9);
+ return count;
+}
+
+/* อัตราแสดงผู้ฅนที่โป๊ะเท่านั้น คงเกณฑ์ระยะเดิมของแต่ละสถานะ */
+export function pierHumanRate(port,distanceSq){
+ const {near,mid,far}=CORE_POLICY.rates.pier;
+ const group=port.crowd;
+ if(port.ashore||group&&(group.walkTime<31||group.retreat!=null))return distanceSq<1600?near:mid;
+ if(distanceSq<900)return group?near:mid;
+ return distanceSq<2500&&group?mid:far;
+}

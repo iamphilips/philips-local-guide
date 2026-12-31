@@ -1,15 +1,19 @@
-/* ค่ากำหนดตลาดเช้าวันอาทิตย์ (ปิดใช้งาน — ห้ามลงทะเบียนใน registry.json และห้ามสร้างวัตถุในฉากจนกว่าจะอนุมัติพิกัดจริง) */
+import{buildStreetMarket}from"../core/ระบบการเดินตลาด.js";
+/* เริ่มใต้แยกพหลโยธิน ผ่านแยกทัพม่าน ใช้แนวเมชจริงทั้งช่วง */
 export const MARKET_CONFIG={
-id:"sunday_morning_market",
-name:"ตลาดเช้าวันอาทิตย์",
-active:!1,
-implement:!1,
-rows:3,
-schedule:"Sunday morning",
-identity:"Original tent-led fresh market",
-playgroundMax:1,
-ballPitProb:.35,
-coordinates:null,
-reference:"https://maps.app.goo.gl/e7spynHXmtNRJCD38"
+ id:"sunday_morning_market",rootName:"sunday-morning-market",poolName:"ผู้ฅนตลาดนัดวันอาทิตย์ เชียงแสน",
+ active:true,implement:true,schedule:"sunday_morning",layoutMode:"inland_street",
+ roadName:"ถนนสาย 2",crossStreet:"ถนนทัพม่าน",
+ bounds:{startLat:20.27388,startLng:100.085122,endLat:20.26888,endLng:100.086097},
+ minMerchantSpanM:500,rows:3,stallRange:[50,90],visitorPoolMax:38,
+ ballPitMax:1,ballPitProb:.35,adaptiveEndZone:true,
+ reviewMeta:{
+  name:"ตลาดนัดวันอาทิตย์ เชียงแสน",nameEn:"Chiang Saen Sunday Market",
+  typeKey:"typeMonument",reviewEnabled:true,geoId:"20.273433-100.085143-sm01",
+  placeId:"ChIJp-w0lZtF1jARTndit60gdnI",lat:20.2734326,lng:100.0851431,
+  mapsUrl:"https://maps.app.goo.gl/jw9rZoG9CRoncwz77"
+ }
 };
-export default function buildSundayMorningMarket(){return null;}
+export default function buildSundayMorningMarket(cx,cy,cz,scaleHint,p={}){
+ return buildStreetMarket(MARKET_CONFIG,p);
+}

@@ -1,8 +1,8 @@
 import{BALL_PIT_MOTION,applyBallPitMotion}from"./ระบบแอนิเมชั่น.js";
 import{LIGHTING_MARKET as _LM}from"./ระบบแสง.js";
 /* อ่านเฉพาะสามเหลี่ยมในบริเวณตลาด ไม่เขียนทับเมชถนน ตลิ่ง หรือท่า */
-export function marketSurface(THREE,road,land,ports,line,start,end,water,piers){
- if(!road||!land||!ports?.length||!line.length)return null;
+export function marketSurface(THREE,road,land,ports,line,start,end,water,piers,inland=false){
+ if(!road||!land||(!inland&&!ports?.length)||!line.length)return null;
  const key=(x,z)=>x+z*65536,grid=new Map,V=new THREE.Vector3;
  const minX=Math.min(start.x,end.x)-4,maxX=Math.max(start.x,end.x)+4,minZ=Math.min(start.z,end.z)-4,maxZ=Math.max(start.z,end.z)+4;
  // ประกอบสำเนาจาก parent โดยไม่สั่งอัปเดตเมทริกซ์ของวัตถุที่ล็อก
@@ -103,7 +103,7 @@ export function marketSurface(THREE,road,land,ports,line,start,end,water,piers){
   }
   return peak;
  }
- return {height,water,mouth:mouth(),supportPeak};
+ return {height,water,mouth:inland?null:mouth(),supportPeak};
 }
 
 /* ระบบตลาดส่วนกลาง: วางผัง 3 แถวสมดุล สินค้า 21 ชนิด โครงสร้าง 6 แบบ บ้านลม 1.9x และเชื่อมแสงส่วนกลาง (ไม่สร้างระบบผู้ฅนหรือแสงแยก) */
@@ -543,8 +543,9 @@ areaWalkGraph.gates=roadGates;
 areaWalkGraph.reachableCount=cleanNodes.length;
 
 }else{
-const rawRoad=Array.isArray(p.marketRoad)&&p.marketRoad.length>=2?p.marketRoad:null;
-if(!rawRoad||!latLngToXZ)return null;
+const inland=cfg.layoutMode==="inland_street";
+const rawRoad=inland?p.marketLine?.(cfg.roadName):p.marketRoad;
+if(!rawRoad?.length||rawRoad.length<2||!latLngToXZ)return blocked("BLOCKED_STREET_LINE");
 
 /* อ่านแนวถนนเต็ม (Read-Only) และตัดช่วงตลาดตามพิกัดที่รับรองไว้โดยไม่แก้เมชถนนเดิม */
 const fullPts=rawRoad.map(v=>v.clone());
@@ -597,9 +598,10 @@ return out;
 sampleAt=(u,out=new THREE.Vector3)=>sampleRoadS(Math.max(0,Math.min(1,u))*totalLen,out);
 tangentAt=(u,out=new THREE.Vector3)=>tangentRoadS(Math.max(0,Math.min(1,u))*totalLen,out);
 
-const inputs=p.marketSurface?.();
-const surface=inputs&&marketSurface(THREE,inputs.road,inputs.land,inputs.ports,fullPts,pStart,pEnd,inputs.water,inputs.piers);
-if(!surface?.mouth)return blocked("BLOCKED_PIER_ANCHOR");
+const inputs=p.marketSurface?.(cfg.roadName);
+const surface=inputs&&marketSurface(THREE,inputs.road,inputs.land,inputs.ports,fullPts,pStart,pEnd,inputs.water,inputs.piers,inland);
+if(inland&&!surface)return blocked("BLOCKED_STREET_SURFACE");
+if(!inland&&!surface?.mouth)return blocked("BLOCKED_PIER_ANCHOR");
 groundY=surface.height;
 
 /* แยกสตรีมตัวสุ่ม 4 สายอิสระจาก Seed เดียวต่อการโหลดหน้า (ผัง / สินค้า / สี / พฤติกรรม) */
@@ -640,11 +642,26 @@ const project=q=>{
  }
  return s;
 };
+let bank=1;
+if(inland){
+ // เว้นแยกถนนทัพม่านทั้งสามแถว ตรวจจากจุดร่วมของเส้นถนนเดิม
+ const crossing=p.marketLine?.(cfg.crossStreet);
+ let at=0,best=Infinity;
+ for(const q of crossing||[]){
+  const s=project(q),pt=sampleRoadS(s),d=Math.hypot(pt.x-q.x,pt.z-q.z);
+  if(d<best){best=d;at=s}
+ }
+ if(best>.1||at<=pitch||at>=totalLen-pitch)return blocked("BLOCKED_STREET_CROSSING");
+ const pt=sampleRoadS(at),tg=tangentRoadS(at);
+ const opening={x:pt.x,z:pt.z,hw:edgeOff+.45,hl:rwScale*.65,rx:tg.z,rz:-tg.x,tx:tg.x,tz:tg.z};
+ gaps.push({lo:at-opening.hl,hi:at+opening.hl,width:2*opening.hl,opening});
+ for(const c of candidates)if(!obbSeparated(c,opening,.02))c.reserved=true;
+}else{
 const {points,center,cs:portC,sn:portS}=surface.mouth;
 const cuts=points.map(project),lo=Math.min(...cuts),hi=Math.max(...cuts),mid=(lo+hi)/2;
 if(lo<0||hi>totalLen||hi-lo>pitch*2)return blocked("BLOCKED_TWO_SLOT_CLEARANCE");
 const foot=sampleRoadS(mid),tg0=tangentRoadS(mid);
-const bank=Math.sign((center.x-foot.x)*tg0.z-(center.z-foot.z)*tg0.x);
+bank=Math.sign((center.x-foot.x)*tg0.z-(center.z-foot.z)*tg0.x);
 if(!bank)return blocked("BLOCKED_PIER_ANCHOR");
 const opening={x:center.x+portC*.12,z:center.z-portS*.12,hw:.42,hl:pitch,rx:portC,rz:-portS,tx:portS,tz:portC};
 gap={lo:mid-pitch,hi:mid+pitch,width:pitch*2,bank,opening,edgePoints:points.length,reserved:[]};
@@ -686,6 +703,7 @@ if(cfg.junction){
  }
 }
 occupied=[];
+}
 fitsFootprint=(box,pad=.008,ignore=null)=>{
 if(gaps.some(g=>!obbSeparated(g.opening,box,Math.max(.008,pad))))return false;
 if(!(box.hw>0&&box.hl>0&&Number.isFinite(box.x+box.z+box.hw+box.hl)))return!1;

@@ -60,16 +60,20 @@ export const HUMAN_BODY_ENVELOPE=_F({
  walking:_F({hx:.1565,minZ:-.14348,maxZ:.14602,hz:.14475,cz:.00127,maxR:.21404}),
  seated:_F({hx:.1565,minZ:-.095,maxZ:.2009,hz:.14795,cz:.05295,maxR:.22117}),
  handReach:_F({hx:.1565,minZ:-.095,maxZ:.26482,hz:.17991,cz:.08491,maxR:.30761}),
+ marketMaxScale:.45,
  hardMargin:.004,
  softMargin:.015
 });
 /* คำนวณกรอบตัวละครตามสเกล ps และท่าทางจริง (ยืน เดิน นั่ง เปลี่ยนท่า) แบบไม่สร้างออบเจ็กต์ซ้ำ */
-export function getHumanPoseEnvelope(ps=.42,stride=0,sit=0,out={}){
- const sc=ps>0?ps:.42,s=Math.min(1,Math.abs(stride||0)),si=Math.max(0,Math.min(1,sit||0));
+export function getHumanPoseEnvelope(ps=.42,stride=0,sit=0,out={},handR=0,handL=0,lean=0){
+ const sc=Number.isFinite(ps)&&ps>0?ps:.42,s=Math.min(1,Math.abs(stride||0)),si=Math.max(0,Math.min(1,sit||0));
  const legBack=.0425+Math.max(0,.1188*s-.1584*si),legFwd=.0425+.1188*s+.1584*si;
- const armBack=.01+.1012*s,armFwd=.06+.1012*s;
- const minZ=-Math.max(.095,legBack,armBack),maxZ=Math.max(.095,legFwd,armFwd);
- const hx=.1565*sc,hz=.5*(maxZ-minZ)*sc,cz=.5*(minZ+maxZ)*sc;
+ const lift=Math.max(0,handR,handL);
+ const armBack=.01+.1012*s,armFwd=.06+.1012*s+.209*lift;
+ const tilt=.665*Math.sin(lean);
+ const base=HUMAN_BODY_ENVELOPE.standing;
+ const minZ=Math.min(base.minZ,-legBack,-armBack)+Math.min(0,tilt),maxZ=Math.max(base.maxZ,legFwd,armFwd)+Math.max(0,tilt);
+ const hx=base.hx*sc,hz=.5*(maxZ-minZ)*sc,cz=.5*(minZ+maxZ)*sc;
  const extZ=Math.max(Math.abs(minZ),Math.abs(maxZ))*sc;
  out.hx=hx;out.hz=hz;out.cz=cz;out.boundR=Math.hypot(hx,extZ);
  return out;
@@ -109,6 +113,7 @@ function _angDiff(a,b){let d=(a-b+Math.PI)%(2*Math.PI);if(d<0)d+=2*Math.PI;retur
 export function sweptHumanObbClear(a,b,margin=HUMAN_BODY_ENVELOPE.hardMargin,stats=null,out=null){
  if(stats)stats.broad=(stats.broad||0)+1;
  const rA=Math.max(a.r0,a.r1),rB=Math.max(b.r0,b.r1),sumR=rA+rB+margin;
+ if(!Number.isFinite(sumR+a.yaw0+a.yaw1+b.yaw0+b.yaw1)||margin<0)return false;
  const dx0=a.x0-b.x0,dz0=a.z0-b.z0;
  const dvx=(a.x1-a.x0)-(b.x1-b.x0),dvz=(a.z1-a.z0)-(b.z1-b.z0);
  const vv=dvx*dvx+dvz*dvz;
@@ -121,7 +126,10 @@ export function sweptHumanObbClear(a,b,margin=HUMAN_BODY_ENVELOPE.hardMargin,sta
  if(stats)stats.narrow=(stats.narrow||0)+1;
  const daYaw=_angDiff(a.yaw1,a.yaw0),dbYaw=_angDiff(b.yaw1,b.yaw0);
  const sweep=Math.hypot(dvx,dvz)+Math.abs(daYaw)*rA+Math.abs(dbYaw)*rB;
- const n=Math.max(8,Math.min(24,Math.ceil(sweep/.012)));
+ // ขอบบนความเร็วสัมพัทธ์ของมุมกรอบ รวมการเปลี่ยนท่าในช่วงก้าว
+ const change=v=>Math.hypot(v.hx1-v.hx0,v.hz1-v.hz0)+Math.abs(v.cz1-v.cz0);
+ const bound=sweep+change(a)+change(b);
+ if(!Number.isFinite(bound+margin+sumR))return false;
  let minSigned=Infinity,worstT=0;
  const evalAt=(t)=>{
   const ax=a.x0+(a.x1-a.x0)*t,az=a.z0+(a.z1-a.z0)*t,ay=a.yaw0+daYaw*t;
@@ -132,12 +140,92 @@ export function sweptHumanObbClear(a,b,margin=HUMAN_BODY_ENVELOPE.hardMargin,sta
   if(sd<minSigned){minSigned=sd;worstT=t}
   return sd;
  };
- if(evalAt(tStar)<margin){if(out){out.clear=!1;out.minSigned=minSigned;out.t=worstT}return!1}
- for(let i=0;i<=n;i++){
-  const t=i/n;
-  if(Math.abs(t-tStar)<1e-6)continue;
-  if(evalAt(t)<margin){if(out){out.clear=!1;out.minSigned=minSigned;out.t=worstT}return!1}
+ // แบ่งเฉพาะช่วงที่ยังพิสูจน์ระยะไม่ได้ ถ้ายังคลุมเครือให้รอ
+ function clear(lo,hi,l,r,depth){
+  if(!(l>=margin&&r>=margin))return false;
+  if(l+r-2*margin>=bound*(hi-lo))return true;
+  if(!depth)return false;
+  const mid=(lo+hi)/2,d=evalAt(mid);
+  return d>=margin&&clear(lo,mid,l,d,depth-1)&&clear(mid,hi,d,r,depth-1);
  }
- if(out){out.clear=!0;out.minSigned=minSigned;out.t=worstT}
- return!0;
+ const closest=evalAt(tStar);
+ const ok=closest>=margin&&clear(0,tStar,evalAt(0),closest,12)&&clear(tStar,1,closest,evalAt(1),12);
+ if(out){out.clear=ok;out.minSigned=minSigned;out.t=worstT}
+ return ok;
+}
+
+/* ช่วงการเคลื่อนของผู้ฅน ใช้กรอบเดียวกันกับตลาด รวมท่าที่กำลังเปลี่ยน */
+export function humanSegment(seg,from,to){
+ seg.x0=from.x;seg.z0=from.z;seg.yaw0=from.yaw;seg.hx0=from.hx;seg.hz0=from.hz;seg.cz0=from.cz;seg.r0=from.boundR;
+ seg.x1=to.x;seg.z1=to.z;seg.yaw1=to.yaw;seg.hx1=to.hx;seg.hz1=to.hz;seg.cz1=to.cz;seg.r1=to.boundR;
+ return seg;
+}
+/* กลุ่มที่มีเส้นทางกำกับ ใช้ตำแหน่งในกรอบอ้างอิงเดียวกัน
+   จุดนั่งและลูกเรือมีสิทธิ์ก่อนผู้เดิน ไม่เปลี่ยนเวลาเดินเรือหรือเส้นทางยาน */
+export function createHumanSpace(){
+ const slots=new Map,order=[],a={},b={},candidate={};
+ let epoch=0;
+ function begin(){epoch++;order.length=0}
+ function propose(ag,space,x,z,yaw,ps,pose,fixed=false,attached=false){
+  let v=slots.get(ag);
+  if(!v){v={from:{},to:{},goal:{}};slots.set(ag,v)}
+  v.valid=v.epoch===epoch-1&&v.gen===ag.gen&&v.space===space;
+  if(v.valid)Object.assign(v.from,v.to);
+  v.id=ag.id;v.epoch=epoch;v.space=space;v.gen=ag.gen;v.fixed=attached||fixed&&(!v.valid||Math.hypot(x-v.from.x,z-v.from.z)<1e-6);v.done=false;
+  const q=getHumanPoseEnvelope(ps,pose.stride,pose.sit,v.goal,pose.handR,pose.handL);
+  q.x=x;q.z=z;q.yaw=yaw;q.ps=ps;
+  v.pose=pose;order.push(v);return v;
+ }
+ function allowed(v,q,margin){
+  humanSegment(a,v.valid&&!v.fixed?v.from:q,q);
+  for(const u of order){
+   if(u===v||u.space!==v.space||!u.done&&(v.fixed||!u.valid))continue;
+   const end=u.done?u.to:u.from;
+   humanSegment(b,u.valid&&!u.fixed?u.from:end,end);
+   if(!sweptHumanObbClear(a,b,margin))return false;
+  }
+  return true;
+ }
+ function resolve(){
+  order.sort((x,y)=>Number(y.fixed)-Number(x.fixed)||Number(y.valid)-Number(x.valid)||x.id-y.id);
+  for(const v of order){
+   const q=v.goal,p=v.pose;
+   let chosen=q;
+   if(!allowed(v,q,HUMAN_BODY_ENVELOPE.softMargin)&&!allowed(v,q,HUMAN_BODY_ENVELOPE.hardMargin)){
+    // ลองเก็บแขนก่อน จากนั้นลดก้าวตามแนวเดิม ห้ามทะลุผู้ฅนขณะตามเวลา
+    Object.assign(candidate,q);
+    getHumanPoseEnvelope(q.ps,p.stride,p.sit,candidate);
+    if(allowed(v,candidate,HUMAN_BODY_ENVELOPE.hardMargin)){
+     p.handL=p.handR=0;chosen=candidate;
+    }else if(!v.fixed){
+     const c=Math.cos(q.yaw),s=Math.sin(q.yaw);
+     chosen=null;
+     for(const side of [.5,-.5,1,-1]){
+      candidate.x=q.x+c*side*q.ps*.39;candidate.z=q.z-s*side*q.ps*.39;
+      if(allowed(v,candidate,HUMAN_BODY_ENVELOPE.hardMargin)){chosen=candidate;break}
+     }
+     if(!chosen&&v.valid){
+      for(const k of [.5,.25,0]){
+       candidate.x=v.from.x+(q.x-v.from.x)*k;candidate.z=v.from.z+(q.z-v.from.z)*k;
+       candidate.yaw=v.from.yaw+_angDiff(q.yaw,v.from.yaw)*k;
+       getHumanPoseEnvelope(q.ps,p.stride*k,p.sit,candidate);
+       if(allowed(v,candidate,HUMAN_BODY_ENVELOPE.hardMargin)){p.stride*=k;chosen=candidate;break}
+      }
+     }
+     if(!chosen&&v.valid&&allowed(v,v.from,HUMAN_BODY_ENVELOPE.hardMargin)){chosen=v.from;p.sit=v.from.sit;p.stride=v.from.stride}
+     if(!chosen){
+      // จองจุดเข้าเมื่อว่างเท่านั้น
+      v.epoch=-1;v.pending=true;continue;
+     }
+     p.handL=p.handR=0;
+    }else{
+     // ที่นั่งยึดกับยาน จองซ้ำไม่ได้
+     v.epoch=-1;v.pending=true;continue;
+    }
+   }
+   Object.assign(v.to,chosen);v.to.sit=p.sit;v.to.stride=p.stride;
+   v.pending=false;v.done=true;
+  }
+ }
+ return {begin,propose,resolve,clear(){slots.clear();order.length=0}};
 }
