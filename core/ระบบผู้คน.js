@@ -3,7 +3,7 @@ import{world}from"./ระบบพฤติกรรม.js";
 import{balloonHand}from"./ระบบลูกโป่ง.js";
 export{talk,talkGroup,leave,turn,isConversing,SYMBOLS,symbols,note}from"./ระบบภาษา.js";
 import{symbols as e,isConversing as ic}from"./ระบบภาษา.js";
-export{rates,agent,lineUp,share,cancel,activate,trade,events,think,level,turnOnPath,smoothTurn,boatPassengerState,crowdScale,crowdBudget}from"./ระบบพฤติกรรม.js";
+export{rates,agent,lineUp,beginMarketVisit,marketQueueIndex,leaveMarketLine,share,cancel,activate,trade,events,think,level,turnOnPath,smoothTurn,boatPassengerState,crowdScale,crowdBudget}from"./ระบบพฤติกรรม.js";
 import{level as t}from"./ระบบพฤติกรรม.js";
 import{getAppearance as r,stepPropOpacity as n,getHatGeometries as o,getPropGeometries as a,getPropOffset as s,PROP_CATALOG as i}from"./ระบบเครื่องแต่งกาย.js";
 /*! ชิ้นส่วนสีต่อจุดยอด รวมเป็นเมชเดียวต่อชุด */

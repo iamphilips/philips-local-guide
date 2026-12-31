@@ -2,12 +2,70 @@ import{CORE_POLICY,lodTier}from"./เขตควบคุมพื้นที�
 import{holdBalloon,balloonHand}from"./ระบบลูกโป่ง.js";
 import{getAppearance,stepPropOpacity}from"./ระบบเครื่องแต่งกาย.js";
 import{talk as e,talkGroup as tg,turn as t,leave as a,isConversing as ic}from"./ระบบภาษา.js";
-/*! ระบบพฤติกรรมผู้ฅนส่วนกลาง — อัตราตัดสินใจ 10/5/2/0.5 Hz, นิสัย 3 ระดับ (1/2/3), การหมุนตัวนุ่มนวล และงบฝูงชนส่วนกลาง */
+/*! ระบบพฤติกรรมผู้ฅนส่วนกลาง — อัตราตัดสินใจตาม CORE_POLICY, นิสัย 3 ระดับ (1/2/3), การหมุนตัวนุ่มนวล และงบฝูงชนส่วนกลาง */
 export const rates=CORE_POLICY.rates.human;export const childActivityRates=CORE_POLICY.rates.childActivity;
 export function agent(e,t,trait){const tr=trait===1||trait===2||trait===3?trait:(Math.abs(0|e)%3)+1;return{id:e,group:t,trait:tr,active:!1,gen:0,tier:0,phase:.61803398875*e%1,remaining:0,ticks:0,partner:null,conv:null,talkUntil:0,busy:!1,item:0,arm:0,aim:0,action:"idle",deadline:0,stall:0,retries:0,slot:null,client:null}}
-/*! ช่องรอหนึ่งที่ต่อร้าน ปลดทั้งสองฝั่งเมื่อหยุดหรือคืนเข้าพูล */
-function n(e){e.queue?.next===e&&(e.queue.next=null),e.next?.queue===e&&(e.next.queue=null),e.queue=e.next=null}
-export function lineUp(e,t,a){return!(!e.active||!t?.active||e.group!==t.group||e.item||e.busy||e.partner||e.conv||t.next||e.queue||!t.client||(e.queue=t,t.next=e,e.until=a+3,e.action="queue",0))}
+/* คิวหน้าร้านใช้ queue / next / slot / client ของผู้ฅนเดิม
+   next ของร้านชี้หัวแถว, next ของผู้รอชี้ฅนถัดไป แยกลำดับตามร้านและรุ่นของผู้ฅน */
+function unlinkMarketWaiter(v){
+ const s=v.queue;
+ if(!s)return;
+ let prev=s;
+ while(prev.next&&prev.next!==v)prev=prev.next;
+ if(prev.next===v)prev.next=v.next;
+ v.next=v.queue=null;
+ v.action="idle";
+}
+export function leaveMarketLine(v){
+ if(v.role==="vendor"){
+  while(v.next)unlinkMarketWaiter(v.next);
+  if(v.client)leaveMarketLine(v.client);
+  return;
+ }
+ unlinkMarketWaiter(v);
+ const s=v.slot;
+ if(s?.client===v){
+  s.client=null;s.visitStart=s.visitDuration=0;s.action="idle";
+  if(s.partner===v)a(s);
+ }
+ v.slot=null;v.action="idle";
+}
+function n(v){
+ if(v.market){leaveMarketLine(v);return}
+ if(v.queue?.next===v)v.queue.next=null;
+ if(v.next?.queue===v)v.next.queue=null;
+ v.queue=v.next=null;
+}
+export function lineUp(v,s,now,capacity=1){
+ if(!v.active||!s?.active||v.group!==s.group||v===s||v.item||v.busy||s.busy||v.partner||v.conv||v.queue||v.slot)return false;
+ if(!v.market||!s.market){
+  if(s.next||!s.client)return false;
+  v.queue=s;s.next=v;v.until=now+3;v.action="queue";return true;
+ }
+ if(v.role!=="visitor"||s.role!=="vendor")return false;
+ let tail=s,count=s.client?1:0;
+ while(tail.next){tail=tail.next;count++}
+ if(count>=capacity)return false;
+ tail.next=v;v.next=null;v.queue=s;v.queueGen=s.gen;v.action="queue";
+ return true;
+}
+export function marketQueueIndex(v){
+ const s=v.queue;
+ if(!s||!s.active||s.gen!==v.queueGen)return -1;
+ let i=s.client?1:0;
+ for(let p=s.next;p;p=p.next,i++)if(p===v)return i;
+ return -1;
+}
+/* เมื่อถึงจุดบริการจริงเท่านั้น ให้หัวคิวผูกกับผู้ขายและใช้เวลาร่วมกัน */
+export function beginMarketVisit(v,now,duration){
+ const s=v.queue;
+ if(!v.market||!v.active||!s?.market||!s.active||v.queueGen!==s.gen||s.client||s.next!==v||
+    v.busy||s.busy||v.partner||s.partner||!Number.isFinite(now+duration)||duration<=0)return false;
+ if(!e(v,s,now,"market",duration))return false;
+ unlinkMarketWaiter(v);
+ v.slot=s;s.client=v;s.visitStart=now;s.visitDuration=duration;
+ return true;
+}
 export function share(t,a,n){return!(1!==t.item||t.deadline<=n||!a||a.item||a.queue||t.busy||a.busy||(t.item=0,e(t,a,n,"food_sharing",1.2)?(a.item=1,a.deadline=n+3,t.deadline=0,t.aim=0,t.pauseUntil=n+5,0):(t.item=1,1)))}
 export function cancel(e){n(e),a(e),e.slot?.client===e&&(e.slot.client=null),e.client?.slot===e&&(e.client.slot=null),e.slot=e.client=null,e.item=0,e.busy=!1,e.aim=0,e.deadline=0,e.action="idle"}
 /* แผนชีวิตผูกกับ generation เดียว ไม่เริ่มเวลาใหม่เมื่อเปลี่ยน LOD */
@@ -23,7 +81,7 @@ function life(e){
 export function activate(e,t,trait,prepared){
  if(e.active===t)return;
  cancel(e);e.onRelease?.(e);e.onRelease=null;e.heading=undefined;e.gen++;
- e.remaining=e.phase;e.tier=e.item=e.arm=e.stall=e.retries=e.ticks=e.pauseUntil=e.sit=0;
+ e.marketSample=0;e.remaining=e.phase;e.tier=e.item=e.arm=e.stall=e.retries=e.ticks=e.pauseUntil=e.sit=0;
  if(trait===1||trait===2||trait===3)e.trait=trait;
  e.plan=t?Object.assign(life(e),prepared):null;e.planBuildCount=t?1:0;e.enteredSimTime=world.seconds;
  e._spkKey=undefined;e._spkIdx=0;
@@ -31,8 +89,18 @@ export function activate(e,t,trait,prepared){
  if(t){if(e.plan.role==="child")e.look.prop=-1;holdBalloon(e,e.look)}
  e.active=t
 }
-export function trade(t,a,n){return!(t.item||t.slot||t.queue||t.conv||a?.conv||!a||a.client||a.next||!e(t,a,n,"trade",2)||(t.slot=a,a.client=t,t.deadline=n+1.2,0))}
-export function events(e,t){if(e.queue){const a=e.queue;!a.active||e.busy||t>=e.until?n(e):a.client||(n(e),trade(e,a,t))}if(e.slot){const n=e.slot;if(e.peerGen!==n.gen||!n.active||n.client!==e||n.partner!==e||n.busy||e.busy)return void cancel(e);e.action=t<e.deadline-.6?"select":"pay",n.action=t<e.deadline-.6?"offer":"receive",t>=e.deadline&&(n.client=null,e.slot=null,e.item=1,a(e),e.deadline=t+2.6,e.action="eat")}e.item&&e.deadline&&t>=e.deadline&&(e.item=0,e.deadline=0,e.action="idle",e.aim=0),(e.partner||e.conv)&&(!ic(e)||t>=e.talkUntil)&&a(e)}
+export function trade(t,a,n){if(t.market||a?.market)return false;return!(t.item||t.slot||t.queue||t.conv||a?.conv||!a||a.client||a.next||!e(t,a,n,"trade",2)||(t.slot=a,a.client=t,t.deadline=n+1.2,0))}
+export function events(e,t){
+ if(e.market){
+  // การแวะชมใช้คนละเงื่อนไขกับกิจกรรมท่าเรือ ไม่มีการส่งต่อสิ่งของให้ลูกค้า
+  if(e.queue&&(!e.queue.active||e.queue.gen!==e.queueGen||e.busy))leaveMarketLine(e);
+  const s=e.slot;
+  if(s&&(!s.active||s.client!==e||e.peerGen!==s.gen||s.peerGen!==e.gen||
+    s.busy||e.busy||t>=s.visitStart+s.visitDuration))leaveMarketLine(e);
+  if((e.partner||e.conv)&&(!ic(e)||t>=e.talkUntil))a(e);
+  return;
+ }
+ if(e.queue){const a=e.queue;!a.active||e.busy||t>=e.until?n(e):a.client||(n(e),trade(e,a,t))}if(e.slot){const n=e.slot;if(e.peerGen!==n.gen||!n.active||n.client!==e||n.partner!==e||n.busy||e.busy)return void cancel(e);e.action=t<e.deadline-.6?"select":"pay",n.action=t<e.deadline-.6?"offer":"receive",t>=e.deadline&&(n.client=null,e.slot=null,e.item=1,a(e),e.deadline=t+2.6,e.action="eat")}e.item&&e.deadline&&t>=e.deadline&&(e.item=0,e.deadline=0,e.action="idle",e.aim=0),(e.partner||e.conv)&&(!ic(e)||t>=e.talkUntil)&&a(e)}
 /*! สะสมเศษรอบจากเวลาจำลอง ไม่ผูกกับจำนวนเฟรม และตรวจเหตุการณ์สำคัญทันทีแม้หลุดจอ */
 export function think(e,a,n,i,l,inView=!0){if(e.active){const _t=n===2?2:n===1?1:0;
  if(e.plan?.role==="camp")e.plan.cursor=e.partner||e.conv?2:1;
@@ -43,13 +111,13 @@ export function think(e,a,n,i,l,inView=!0){if(e.active){const _t=n===2?2:n===1?1
  e.plan.cursor=phase==="board"?1:phase==="unload"?3:phase==="ashore"?4:phase==="sail"||e.sit>.5?2:0;
  }
  if(e.look){
- stepPropOpacity(e.look,e,e.sit||0,e.item,world.seconds*1000,world);
+ stepPropOpacity(e.look,e,e.sit||0,e.marketSample||e.item,world.seconds*1000,world);
  if(e.balloon&&e.pos){
   const ps=e.ps||e.owner?.ps||.42,yaw=e.heading||0;
   balloonHand(e,e.pos.x-.124*ps*Math.cos(yaw),e.pos.y+.24*ps,e.pos.z+.124*ps*Math.sin(yaw),ps,e.look.opacity*(e.alpha??1))
  }
 }
-const _hz=inView?(rates[_t]||0):CORE_POLICY.rates.offscreen;if(events(e,i),e.tier=_t,e.inView=!!inView,_hz>0){e.remaining+=Math.min(.5,Math.max(0,a))*_hz;if(e.remaining>=1-1e-9){const c=Math.min(5,Math.floor(e.remaining+1e-9));e.remaining-=c;for(let o=c-1;o>=0;o--){e.ticks++;l&&l(e,i);const r=t(e,i);e.queue||e.slot||e.client||(e.action=e.busy?"work":r>0?"talk":r<0?"listen":e.item?2===e.item?"drink":"eat":"idle"),e.aim=_t>=2||e.busy?0:r>0?.65:r<0?.12:e.item?.98:0}}}else if(!inView){e.partner||e.conv||e.item||(e.aim=0)}inView&&_t<2&&(e.arm+=(e.aim-e.arm)*(1-Math.exp(-7*a)))}}
+const _hz=inView?(rates[_t]||0):CORE_POLICY.rates.offscreen;if(events(e,i),e.tier=_t,e.inView=!!inView,_hz>0){e.remaining+=Math.min(.5,Math.max(0,a))*_hz;if(e.remaining>=1-1e-9){const c=Math.min(5,Math.floor(e.remaining+1e-9));e.remaining-=c;for(let o=c-1;o>=0;o--){e.ticks++;l&&l(e,i);const r=t(e,i);e.market&&(e.slot||e.client)?e.action=r>0?"talk":r<0?"listen":"idle":e.queue||e.slot||e.client||(e.action=e.busy?"work":r>0?"talk":r<0?"listen":e.item?2===e.item?"drink":"eat":"idle"),e.aim=_t>=2||e.busy?0:r>0?.65:r<0?.12:e.item?.98:0}}}else if(!inView){e.partner||e.conv||e.item||(e.aim=0)}inView&&_t<2&&(e.arm+=(e.aim-e.arm)*(1-Math.exp(-7*a)))}}
 export function level(e,t){return lodTier(e,t)}
 /*! หมุนตัวเข้าหามุมเป้าหมายด้วยมุมสั้นที่สุด จำกัดอัตราเร็วเชิงมุมไม่เกิน 2π/3 rad/s (ไม่วาร์ป 180° และไม่สไลด์ข้าง) */
 export function smoothTurn(e,targetHeading,dt,maxRate=2*Math.PI/3){const c=Number.isFinite(e.heading)?e.heading:targetHeading,s=Math.atan2(Math.sin(targetHeading-c),Math.cos(targetHeading-c)),u=Math.max(0,maxRate)*Math.max(0,dt||0);return e.heading=c+Math.max(-u,Math.min(u,s))}

@@ -22,6 +22,11 @@ templeClonedEmissive:0
 export const LIGHTING_MARKET=F({
 glow:F({offset:.012,radiusPad:.68,falloffGain:.31,alphaDiscard:.003,nearRes:.135,farRes:.28,renderOrder:5}),
 spotlight:F({r:.42,alpha:.75,tint:F([1,.96,.88]),lensColor:0xfff4df,poleColor:0x344052,housingColor:0x334155}),
+// หน่วยตามขนาดบ้านลม side = 0 เลือกด้านอัตโนมัติ หรือใช้ -1 / 1 ระบุด้าน
+// positions ใส่รหัสตลาดกับเฉพาะค่า side, along, clearance ที่ต้องการย้าย
+ballPitSpot:F({side:0,along:.16,clearance:.30,height:.28,aimHeight:.34,step:.22,
+ alternatives:F([.20,.40,.50]),positions:F({})}),
+rackSpot:F({glowScale:.42,coneOuter:.56,coneInner:.94,power:148}),
 stallLamp:F({r:.25,alpha:.62,emberColor:0xff4d1a}),
 tones:F([F([0xffe6c2,F([1,.86,.69])]),F([0xfff4de,F([1,.94,.84])]),F([0xf3f7ff,F([.88,.94,1])])])
 });

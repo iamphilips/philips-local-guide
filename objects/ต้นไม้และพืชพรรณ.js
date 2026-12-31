@@ -1,3 +1,4 @@
+import{KLONGTHOM_TREE_INFILL as _KT}from"../core/เขตควบคุมพื้นที่.js";
 import{LIGHTING_SHADOWS as _LS}from"../core/ระบบแสง.js";
 import{addDistantForest}from"./ภูเขาและป่าระยะไกล.js";import{zoneQuery}from"./เขตควบคุมพื้นที่.js";
 /* ต้นไม้ พุ่มไม้ ก้อนหิน และวัสดุร่วม — ใช้สถานะและตัวแปรร่วมจากแผนที่เดิม */export function*open(__csShared){Object.defineProperties(__csShared,{treeGroup:{get:()=>treeGroup},updateTreePlacements:{get:()=>updateTreePlacements,set:value=>{updateTreePlacements=value}}}),yield;
@@ -33,6 +34,14 @@ if(jx>=8.0&&jx<=15.4&&jz>=-29.8&&jz<=-20.8)continue;
 if(jx>=14.4&&jx<=20.8&&jz>=-17.6&&jz<=1.6)continue;
 if(tryTree(jx,jz,broadleaf,.74,1.04,2.4,.44))added++;
 }
+}
+/* ใช้กริดต้นไม้และการตรวจพื้นที่เดิม หลังสุ่มต้นไม้ทุกเขตเสร็จแล้ว */
+seed=_KT.seed;
+for(const zone of _KT.zones){
+ let count=0;
+ for(const [x,z] of zone.points){
+  if(tryTree(x,z,broadleaf,zone.min,zone.max,zone.gap,_KT.roadPad)&&++count>=zone.limit)break;
+ }
 }
 }finally{seed=savedInfill}}
 if(woodList.length){const m=new __csShared.THREE.InstancedMesh(sharedWoodGeo,sharedWoodMat,woodList.length);woodList.forEach((v,i)=>{dummy.position.set(v[0],v[1],v[2]),dummy.quaternion.set(v[3],v[4],v[5],v[6]),dummy.scale.set(v[7],v[8],v[9]),dummy.updateMatrix(),m.setMatrixAt(i,dummy.matrix),m.setColorAt(i,col.setHex(v[10]))}),m.instanceMatrix.needsUpdate=!0,m.instanceColor.needsUpdate=!0,m.computeBoundingSphere(),treeGroup.add(m)}if(leafList.length){const m=new __csShared.THREE.InstancedMesh(sharedLeafGeo,sharedLeafMat,leafList.length);leafList.forEach((v,i)=>{dummy.position.set(v[0],v[1],v[2]),dummy.rotation.set(v[3],v[4],v[5],"XYZ"),dummy.scale.set(v[6],v[7],v[8]),dummy.updateMatrix(),m.setMatrixAt(i,dummy.matrix),m.setColorAt(i,col.setHex(v[9]))}),m.instanceMatrix.needsUpdate=!0,m.instanceColor.needsUpdate=!0,m.computeBoundingSphere(),treeGroup.add(m)}if(frondList.length){const m=new __csShared.THREE.InstancedMesh(sharedFrondGeo,sharedFrondMat,frondList.length);frondList.forEach((v,i)=>{dummy.position.set(v[0],v[1],v[2]),dummy.rotation.set(v[3],v[4],v[5],"YXZ"),dummy.scale.set(v[6],v[7],v[8]),dummy.updateMatrix(),m.setMatrixAt(i,dummy.matrix),m.setColorAt(i,col.setHex(v[9]))}),m.instanceMatrix.needsUpdate=!0,m.instanceColor.needsUpdate=!0,m.computeBoundingSphere(),treeGroup.add(m)}if(shrubList.length){const m=new __csShared.THREE.InstancedMesh(sharedShrubGeo,sharedLeafMat,shrubList.length);shrubList.forEach((v,i)=>{dummy.position.set(v[0],v[1],v[2]),dummy.rotation.set(v[3],v[4],v[5],"XYZ"),dummy.scale.set(v[6],v[7],v[8]),dummy.updateMatrix(),m.setMatrixAt(i,dummy.matrix),m.setColorAt(i,col.setHex(v[9]))}),m.instanceMatrix.needsUpdate=!0,m.instanceColor.needsUpdate=!0,m.computeBoundingSphere(),treeGroup.add(m)}if(rockList.length){const m=new __csShared.THREE.InstancedMesh(sharedRockGeo,sharedLeafMat,rockList.length);rockList.forEach((v,i)=>{dummy.position.set(v[0],v[1],v[2]),dummy.rotation.set(v[3],v[4],v[5],"XYZ"),dummy.scale.set(v[6],v[7],v[8]),dummy.updateMatrix(),m.setMatrixAt(i,dummy.matrix),m.setColorAt(i,col.setHex(v[9]))}),m.instanceMatrix.needsUpdate=!0,m.instanceColor.needsUpdate=!0,m.computeBoundingSphere(),treeGroup.add(m)}if(shadowList.length){const m=new __csShared.THREE.InstancedMesh(sharedShadowGeo,sharedShadowMat,shadowList.length);shadowList.forEach((v,i)=>{dummy.position.set(v[0],v[1],v[2]),dummy.quaternion.identity(),dummy.scale.set(v[3],1,v[3]),dummy.updateMatrix(),m.setMatrixAt(i,dummy.matrix)}),m.instanceMatrix.needsUpdate=!0,m.computeBoundingSphere(),treeGroup.add(m)}treeGroup.visible=__csShared.state.showTrees}function updateTreePlacements(){createLowPolyTrees(),__csShared.rebuildFarms(),__csShared.rebuildDetails()}yield}

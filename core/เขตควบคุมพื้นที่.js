@@ -4,6 +4,16 @@ const t=new WeakMap,e=new WeakMap,r={id:"ซากจานบิน",lat:20.259
 /* รอยไถลและหลุมจริงในเมชภูมิประเทศ ขอบลาดต่อเนื่อง */const o=t=>(t=(t=>Math.max(0,Math.min(1,t)))(t))*t*(3-2*t);export function craterMask(t,e,r){const n=wreckPosition(t),a=(e-n.x)/1.2,i=(r-n.z)/1.2;if(Math.abs(a)>7||Math.abs(i)>7)return 0;const s=.91*a+.414*i,f=.414*-a+.91*i,c=1-o((Math.hypot(s/3.5,f/2.7)-.18)/.82),u=.42*(1-o(Math.hypot((s+3.3)/2.8,f/.95)));return Math.max(c,u)}export function craterDepth(t,e,r){return.768*craterMask(t,e,r)}export function nearCrater(t,e,r,n=0){const o=wreckPosition(t);return Math.abs(e-o.x)<8.4+n&&Math.abs(r-o.z)<7.2+n}
 /* นโยบายสถาปัตยกรรมคอร์ส่วนกลาง (Single Source of Truth — ไม่มี import ป้องกัน Circular Dependency) */
 const _F=Object.freeze;
+/* คลองถม เว้นทางเข้าฝั่งถนน แทรกไม้ขนาดเล็กด้านหลังและเว้นช่วงกว้างขึ้นทางใต้
+   พิกัดสำรองใช้เฉพาะเมื่อจุดแรกติดแนวไม้เดิม ถนน หรือติดเขตห้ามปลูก */
+export const KLONGTHOM_TREE_INFILL=_F({
+ seed:63103,roadPad:.2,
+ zones:_F([
+  _F({limit:3,min:.49,max:.71,gap:.80,points:_F([[15.07,-28.58],[14.94,-26.74],[14.2,-29.09],[14.52,-21.06],[14.73,-28.49],[14.5,-29.14]])}),
+  _F({limit:4,min:.57,max:.82,gap:1.48,points:_F([[13.65,-20.16],[10.25,-19.4],[12.13,-17.79],[14.08,-16.06],[11.06,-15.24],[14.26,-18.6],[10.18,-17.24]])})
+ ])
+});
+
 export const CORE_POLICY=_F({
  chunkSize:20,largeObjectRadius:10,
  lod:_F({
@@ -12,6 +22,7 @@ export const CORE_POLICY=_F({
  }),
  rates:_F({
   human:_F([5,.2,0]),
+  market:_F([12,8,4]),marketHidden:1,
   childActivity:_F([.1,.1,0]),
   vehicle:_F([1,1,.5]),
   offscreen:0

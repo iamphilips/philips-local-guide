@@ -1,3 +1,4 @@
+import{BALL_PIT_MOTION,applyBallPitMotion}from"./ระบบแอนิเมชั่น.js";
 import{LIGHTING_MARKET as _LM}from"./ระบบแสง.js";
 /* อ่านเฉพาะสามเหลี่ยมในบริเวณตลาด ไม่เขียนทับเมชถนน ตลิ่ง หรือท่า */
 export function marketSurface(THREE,road,land,ports,line,start,end,water,piers){
@@ -178,6 +179,58 @@ return!1;
 }
 
 /* สร้างผังตลาด เรขาคณิตคงที่ บ้านลม 1.9x และชุดข้อมูลอ่านอย่างเดียวสำหรับระบบการเดินตลาดและแสงส่วนกลาง */
+/* หมายเลขจากรายการสินค้าที่เลือก ใช้ร่วมกันทุกตลาด ชนิดเดิมยังเป็นตัวกำหนดหมวดและพื้นที่ */
+export const MARKET_PRODUCTS=Object.freeze([
+ [1,"tarp_veg","ผักสวนครัว"],[3,"chili_eggplant","พริกและมะเขือ"],[4,"mushrooms","เห็ดพื้นบ้าน"],
+ [6,"phulae","สับปะรดภูแล"],[7,"banana_coconut","กล้วยและมะพร้าว"],[8,"watermelon","แตงโม"],
+ [9,"orange_mango","ส้มและมะม่วง"],[10,"fruit","ผลไม้รวม"],[15,"local_sweets","ขนมไทยหลากสี"],
+ [17,"herbal_drink","น้ำผลไม้และน้ำสมุนไพร"],[19,"prepared_food","อาหารปรุงสำเร็จ"],
+ [20,"snack_bags","ขนมถุงหลากสี"],[21,"fresh_fish","ปลาน้ำจืด"],[22,"dried_fish","ปลาแห้ง"],
+ [25,"eggs","ไข่ไก่และไข่เป็ด"],[28,"spices","พริกแห้งและเครื่องเทศ"],[30,"pickles","อาหารหมักดอง"],
+ [33,"jeans","กางเกงยีนส์",2],[35,"clothes","เสื้อผ้ามือสอง",3],[37,"winter","เสื้อกันหนาว",3],
+ [40,"bags_hats","กระเป๋าผ้าและหมวก"],[41,"woven_bamboo","เครื่องจักสาน"],[44,"flowers","ดอกไม้สด"],
+ [45,"plants","ต้นกล้าและไม้กระถาง"],[49,"plasticware","ของใช้พลาสติก"]
+].map(([id,key,name,racks=0])=>Object.freeze({id,key,name,racks})));
+const productByKey=new Map(MARKET_PRODUCTS.map(p=>[p.key,p]));
+/* สลับเฉพาะสินค้าซ้ำในหมวดที่วางได้ รักษาร้านแรกของแต่ละชนิด ตู้ป๊อบคอร์น เตา และรถไอศกรีม */
+const productVariants={
+ local_produce:["tarp_veg","chili_eggplant","mushrooms","phulae","banana_coconut","watermelon","orange_mango","fruit","fresh_fish","dried_fish","eggs","spices","pickles"],
+ food:["prepared_food","pickles","spices"],snacks:["snack_bags","local_sweets"],
+ drinks:["banana_coconut","herbal_drink"],clothing:["bags_hats"],
+ community:["plasticware","bags_hats","woven_bamboo","plants","flowers"]
+};
+const rackStyles=MARKET_PRODUCTS.filter(p=>p.racks);
+/* จำนวนครั้งที่แม่แบบเดิมอ่านลำดับสีร่วม เก็บจังหวะสำหรับเต็นท์ ร่ม และบ้านลมถัดไป */
+const colorSteps={tarp_veg:30,fruit:6,fresh_fish:5,eggs:0,local_sweets:5,herbal_drink:5,
+ coconut:5,bagged_curry:10,clothes:5,shoes:10,woven_bamboo:3,flowers:5,plants:3,household:3};
+function assignMarketProducts(stalls,seed){
+ const rng=makeRng(seed,0x39ca1317),seen=new Set,choices=new Map;
+ const garments=shuffle(rng,rackStyles);
+ let rail=0;
+ for(const st of stalls){
+  const key=st.product;
+  st.baseProduct=key;
+  if(key==="clothes"){
+   // รักษาแผงก้อมและโต๊ะบังคับริมทางไว้ให้กระเป๋าและหมวก ราวผ้าใช้พื้นที่จองเดิม
+   if(st.forceStruct||st.struct==="tarp"||st.struct==="table")st.product="bags_hats";
+   else{
+    st.reservedTent=st.struct==="tent";
+    st.struct="rack";
+    st.product=garments[rail++%garments.length].key;
+   }
+  }else if(seen.has(key)&&key in colorSteps){
+   let variants=choices.get(st.group);
+   if(!variants?.length){
+    variants=shuffle(rng,productVariants[st.group]||[]).sort((a,b)=>Number(seen.has(b))-Number(seen.has(a)));
+    choices.set(st.group,variants);
+   }
+   if(variants.length)st.product=variants.pop();
+  }
+  seen.add(st.product);
+  st.template=productByKey.get(st.product)||null;
+ }
+}
+
 export function buildMarketCore(cfg,p={}){
 const THREE=p.THREE,parent=p.group||p.monumentGroup;
 if(!THREE||!parent||!cfg||!cfg.implement)return null;
@@ -188,7 +241,8 @@ root.name=cfg.rootName||marketId;
 root.visible=!1;
 const latLngToXZ=typeof p.latLngToXZ==="function"?p.latLngToXZ:null;
 /* ตัวแปรผังตลาดร่วมและตัวจับคู่ธีมบ้านลมประจำเซสชัน */
-const rwScale=Number.isFinite(p.roadWidthScale)?p.roadWidthScale:1.1,blocked=e=>({status:"BLOCKED",reason:e,root:null}),baseSeed=getSessionSeed(p.testSeed),marketSalt=marketId.split("").reduce((e,t)=>(e<<5)-e+t.charCodeAt(0)|0,0)>>>0,seed=(baseSeed^marketSalt)>>>0,rngLayout=makeRng(seed,0x13579bdf),rngMerch=makeRng(seed,0x2468ace1),rngColor=makeRng(seed,0x9e3779b9),rngBehav=makeRng(seed,0x7f4a7c15),rngGroup=makeRng(seed,0x053b28a1),pick=(e,t)=>t[Math.floor(e()*t.length)%t.length],sessionFirstSpace=makeRng(baseSeed,0x51a7b3c9)()<.5,resolveSessionBallPitTheme=(e,t)=>"chiang_saen_walking_street"===e?sessionFirstSpace?"space_adventure":"rainbow_castle":"thursday_klongthom"===e?sessionFirstSpace?"rainbow_castle":"space_adventure":t()<.5?"space_adventure":"rainbow_castle";
+const rwScale=Number.isFinite(p.roadWidthScale)?p.roadWidthScale:1.1,blocked=e=>({status:"BLOCKED",reason:e,root:null}),baseSeed=getSessionSeed(p.testSeed),marketSalt=marketId.split("").reduce((e,t)=>(e<<5)-e+t.charCodeAt(0)|0,0)>>>0,seed=(baseSeed^marketSalt)>>>0,rngLayout=makeRng(seed,0x13579bdf),rngMerch=makeRng(seed,0x2468ace1),rngColor=makeRng(seed,0x9e3779b9),rngBehav=makeRng(seed,0x7f4a7c15),rngGroup=makeRng(seed,0x053b28a1),pick=(e,t)=>t[Math.floor(e()*t.length)%t.length];
+const sessionTheme=BALL_PIT_THEMES.includes(p.testBallPitTheme)?p.testBallPitTheme:getSessionBallPitTheme(marketId,baseSeed);
 let totalLen=0,edgeOff=.62*rwScale,depth=1,stretch=1,groundY=null,sampleRoadS=null,tangentRoadS=null,sampleAt=null,tangentAt=null,gap=null,gaps=[],occupied=[],candidates=[],selectedStalls=[],ballPit=null,playgroundOmittedReason=null,bpDisplacedSlots=0,bpEndAudit=null,metersPerUnit=34.85,minSpanM=0,slotBudget=0,normalTarget=0,totalUsableSlots=0,areaWalkGraph=null,fitsFootprint=null,makeStallBox=null;
 const BP_SCALE=1.9,BP_SIZE=.86*BP_SCALE,BP_RADIUS=.072*BP_SCALE,BP_HALF=.5*BP_SIZE,BP_OUTER=BP_HALF+.03,xform=(e,t,r,n,o,a,s,i)=>[e+a*n+i*o*stretch,t+s,r-a*o+i*n*stretch];
 const [minShops,maxShops]=cfg.stallRange||[30,50];
@@ -313,7 +367,7 @@ return!0;
 /* ทดลองจัดวางตลาดกระชับ (20-30 แผง) โดยสลับปลายบ้านลมอัตโนมัติหากฝั่งแรกจุไม่ถึง 20 แผง */
 const minStalls=Array.isArray(cfg.stallRange)?cfg.stallRange[0]:20;
 const maxStalls=Array.isArray(cfg.stallRange)?cfg.stallRange[1]:30;
-const bpTheme=p.testBallPitTheme==="space_adventure"||p.testBallPitTheme==="rainbow_castle"?p.testBallPitTheme:resolveSessionBallPitTheme(marketId,rngColor);
+const bpTheme=sessionTheme;
 const bpOrder=rngLayout()<.5
 ?[{end:"right",a:4.45,s:4.02},{end:"left",a:3.15,s:2.18}]
 :[{end:"left",a:3.15,s:2.18},{end:"right",a:4.45,s:4.02}];
@@ -464,6 +518,30 @@ const fwdDotStall=+((-stCs)*outX+(stSn)*outZ).toFixed(4);
 const fwdDotBp=+(bpCsW*outX+(-bpSnW)*outZ).toFixed(4);
 areaWalkGraph={nodes:cleanNodes,gates:[idMap.get(gLeft),idMap.get(gRight)],connectedFromBoth:reachL.has(gRight)&&reachR.has(gLeft),reachableCount:cleanNodes.length,polyArea:+polyArea.toFixed(2),treeTrunks,minTreeClearance:+Math.min(...selectedStalls.map(s=>minTreeClearanceOf(s.box)),minTreeClearanceOf(ballPit.box)).toFixed(3),fwdDotStall,fwdDotBp,rejected:chosenPack.rej};
 if(!areaWalkGraph.connectedFromBoth||cleanNodes.length<8)return blocked("BLOCKED_KLONGTHOM_GRAPH");
+/* ทางเข้าออกคลองถมผูกกับเส้นกึ่งกลางถนนที่โหลดจริง ใช้จุดเปิดหน้าแถวเดิม
+   จุดบนกราฟเป็นทางเดินเท่านั้น ไม่สร้างถนนหรือเปลี่ยนขอบแปลง */
+const access=p.marketLine?.(cfg.accessRoadName);
+const street=access?.length>1?access:p.marketLine?.("ถนนสาย 2");
+const roadGates=[];
+if(street?.length>1)for(const id of [openIdx[0],openIdx[2],openIdx[1],gLeft,gRight]){
+ if(roadGates.length===2)break;
+ const node=cleanNodes[idMap.get(id)];
+ if(!node)continue;
+ let shortest=Infinity,join=null;
+ for(let j=1;j<street.length;j++){
+  const l=street[j-1],r=street[j],dx=r.x-l.x,dz=r.z-l.z;
+  const t=Math.max(0,Math.min(1,((node.x-l.x)*dx+(node.z-l.z)*dz)/(dx*dx+dz*dz||1)));
+  const x=l.x+dx*t,z=l.z+dz*t,d=Math.hypot(node.x-x,node.z-z);
+  if(d<shortest){shortest=d;join={x,z,y:l.y+(r.y-l.y)*t}}
+ }
+ if(!join||shortest>2||!ptWalkClear(join.x,join.z)||!segWalkClear(node.x,node.z,join.x,join.z))continue;
+ const k=cleanNodes.length;
+ cleanNodes.push({...join,...toLocal(join.x,join.z),id:k,tag:roadGates.length?"gate_right":"gate_left",adj:[node.id],road:true});
+ node.adj.push(k);roadGates.push(k);
+}
+areaWalkGraph.gates=roadGates;
+areaWalkGraph.reachableCount=cleanNodes.length;
+
 }else{
 const rawRoad=Array.isArray(p.marketRoad)&&p.marketRoad.length>=2?p.marketRoad:null;
 if(!rawRoad||!latLngToXZ)return null;
@@ -630,7 +708,7 @@ const corridorHalf=edgeOff+.23;
 const bpRequired=!!cfg.ballPitRequired;
 const wantBallPit=typeof p.testBallPit==="boolean"?p.testBallPit:(bpRequired||(cfg.ballPitMax>0&&rngLayout()<(cfg.ballPitProb||0)));
 if(wantBallPit){
-const bpTheme=p.testBallPitTheme==="space_adventure"||p.testBallPitTheme==="rainbow_castle"?p.testBallPitTheme:resolveSessionBallPitTheme(marketId,rngColor);
+const bpTheme=sessionTheme;
 if(!Number.isFinite(surface.water)){
 playgroundOmittedReason="corridor_too_narrow_for_1.9x";
 }else{
@@ -1028,6 +1106,7 @@ if(s.row==="left")finalL++;else if(s.row==="right")finalR++;else finalC++;
 }
 const capacityShortfall=Math.max(0,normalTarget-finalStalls.length);
 
+assignMarketProducts(finalStalls,seed);
 /* คำนวณตำแหน่งร้านค้า/ลูกค้าที่แม่นยำและรหัส stallId คงที่ให้ทุกร้าน */
 const marketFixtures=[],lamp=new THREE.Vector3;
 for(let i=0;i<finalStalls.length;i++){
@@ -1098,9 +1177,217 @@ const WARM_BULB=0xfff4c4,LANTERN_GLOW=0xffdd88,EMBER_COL=_LM.stallLamp.emberColo
 const grillPts=[];
 const vendorSpots=[];
 const shopSpots=[];
-/* ตัวช่วยสร้างกลุ่มสินค้าตามประเภท 21 ชนิดด้วยโทนสีธรรมชาติและขนาดเหลื่อมล้ำสมจริง */
+/* รายละเอียดสินค้าใช้เมชต้นแบบและแบตช์เดิม พิกัดแนวนอนเป็นสัดส่วนพื้นวางจริง */
+const drawProducts=(st,ox,oy,oz,cs,sn,yaw,tx,ty,tw,td)=>{
+ const id=st.template.id,face=-st.side;
+ const seedColor=makeRng(seed,0x1ace7013^st.id),choose=palette=>pick(seedColor,palette);
+ const put=(geo,x,y,z,w,h,d,c,rx=0,rz=0)=>{
+  const px=tx+x*tw*face,pz=z*td;
+  let base=oy;
+  if(st.struct==="tarp"){
+   const pt=xform(ox,oy,oz,cs,sn,px,0,pz),floor=groundY(pt[0],pt[2]);
+   if(Number.isFinite(floor))base=floor;
+  }
+  pushLocal(geo,ox,base,oz,cs,sn,yaw,px,ty+y,pz,w*tw,h,d*td,c,rx,rz*face);
+ };
+ const box=(...a)=>put(unitBox,...a),round=(...a)=>put(unitIco,...a);
+ const can=(...a)=>put(unitCyl,...a),tip=(...a)=>put(unitCone,...a);
+ const leaves=[0x478637,0x82b945,0x63a448,0xa7ce58],red=0xd7472d,yellow=0xffc43d,ivory=0xffedbf;
+ const tray=(c)=>box(0,.008,0,.82,.016,.84,c);
+ // ปรับสีและรูปทรงจากสินค้าเดิม โดยไม่สุ่มระหว่างเฟรม
+ switch(id){
+ case 1:case 3:case 4:{
+  tray(0xb48a55);
+  for(let k=-1;k<=1;k++)for(const i of [-1,1]){
+   const x=i*.19,z=k*.24;
+   if(id===1){
+    round(x,.035,z,.26,.046,.18,choose(leaves));
+    tip(x+.05,.062,z,.16,.068,.14,choose(leaves),.38,-.42);
+    tip(x-.07,.064,z,.16,.073,.14,choose(leaves),-.4,.48);
+   }else if(id===3){
+    if(i===1){
+     round(x,.04,z,.26,.056,.16,k===0?0x834b98:0x94bf58);
+     tip(x,.071,z,.11,.022,.074,0x367744);
+    }else for(const sign of [-1,1])tip(x,.03,z+sign*.045,.09,.058,.07,k?red:0xf78229,0,1.28);
+   }else{
+    const h=k===0?.041:.03;
+    box(x,.016+h*.5,z,.078,h,.05,ivory);
+    round(x,.016+h,z,.29,.036,.174,choose([0x956039,0xd6a772,0xf1d7a2]));
+   }
+  }break;
+ }
+ case 6:
+  for(let k=-1;k<=1;k++){
+   const x=k===0?.10:-.09,z=k*.278;
+   round(x,.041,z,.38,.095,.217,k===0?0xf6b328:0xe19428);
+   for(const j of [-1,0,1])tip(x+j*.067,.102,z,.13,.056,.085,leaves[1+j],0,-j*.57);
+  }break;
+ case 7:
+  for(let k=-1;k<=1;k++){
+   round(-.15,.032,k*.24,.32,.072,.19,choose([0x72973d,0x99ac42,0xd7c886]));
+   can(-.15,.064,k*.24,.13,.006,.073,ivory);
+   for(const j of [-1,0,1])round(.15+.043*Math.abs(j),.023,k*.24+j*.057,.28,.036,.064,yellow,.15,j*.32);
+  }break;
+ case 8:
+  for(let k=-1;k<=1;k++){
+   const z=k*.28;
+   round(-.105,.041,z,.44,.094,.24,0x28643c);
+   round(-.105,.041,z,.30,.098,.248,0x76a440);
+   round(.22,.019,z,.207,.042,.21,0xb8d85c);
+   round(.22,.029,z,.196,.04,.183,0xed5547);
+  }break;
+ case 9:case 10:
+  for(let k=-1;k<=1;k++){
+   const z=k*.279;
+   box(0,.015,z,.76,.03,.24,choose(CRATE_COLORS));
+   for(let j=-1;j<=1;j++){
+    const mango=id===9&&k===1;
+    round(j*.225,.043,z,.237,mango?.067:.053,mango?.185:.145,
+     id===10?choose([0xfacc15,0xf97316,0xe95641,0x75ae4a,0xa855b5]):mango?yellow:0xfd8622,mango?.45:0);
+   }
+  }break;
+ case 15:
+  tray(0x467c4d);
+  for(let k=-2;k<=2;k++){
+   const z=k*.152,c=choose([0x81cb74,0xfccc49,0xee8394,0xc084cc,0xf7e997]);
+   box(0,.029,z,.63,.026,.12,c);box(0,.046,z,.63,.008,.12,ivory);
+  }break;
+ case 17:
+  for(let k=-2;k<=2;k++){
+   const z=k*.16,x=(k%2)*.11;
+   can(x,.038,z,.22,.076,.126,[0x9b3354,0xec9b22,0x699c41,0x774284,0xe34132][k+2]);
+   can(x,.08,z,.234,.008,.14,ivory);
+   box(x,.097,z,.022,.03,.016,0xe5f6fb,.13);
+  }break;
+ case 19:
+  for(let k=-1;k<=1;k++){
+   const z=k*.271;
+   box(0,.018,z,.79,.036,.24,0xb8c1c3);
+   box(0,.039,z,.675,.009,.19,[0xbf592a,0x7f993c,0xe4972f][k+1]);
+   for(const j of [-1,1])round(j*.14,.048,z,.16,.023,.08,j<0?0x5f923d:ivory);
+  }break;
+ case 20:
+  for(let k=-2;k<=2;k++){
+   const z=k*.155,h=.069+.017*(k&1);
+   box(0,h*.5,z,.32,h,.124,CLOTH_COLORS[k+2]);
+   box(0,h,z,.18,.013,.14,ivory);
+   box(.164,h*.51,z,.012,.021,.085,0xffe49a);
+  }break;
+ case 21:case 22:
+  tray(id===21?0xcde5ee:0xbb915e);
+  for(let k=-2;k<=2;k++){
+   const z=k*.15,c=id===21?choose([0x647c89,0x7195a1,0x536677]):choose([0xcc8845,0xb67437,0xe0a44f]);
+   round(.054,.031,z,.54,.031,.12,c);
+   tip(-.258,.031,z,.15,.029,.135,c,0,-Math.PI/2);
+   round(.207,.044,z,.047,.009,.025,0x2b3036);
+  }break;
+ case 25:
+  for(let k=-1;k<=1;k++){
+   const z=k*.264;
+   box(0,.012,z,.77,.024,.216,0x95a6a4);
+   for(let j=-1;j<=1;j++)round(j*.22,.04,z,.18,.047,.113,k===0?0xfff8e3:0xd7965f);
+  }break;
+ case 28:case 30:case 41:case 49:
+  for(let k=-1;k<=1;k++){
+   const z=k*.27;
+   if(id===28){
+    can(0,.021,z,.43,.042,.235,0xc49c62);
+    round(0,.044,z,.36,.047,.194,[0xb33120,0xd48428,0x8b5f39][k+1]);
+    if(k<0)for(const j of [-1,0,1])tip(.12*j,.062,z,.062,.05,.051,red,.8,j*.4);
+   }else if(id===30){
+    can(0,.043,z,.36,.086,.19,[0xb88932,0xa0a240,0xc97339][k+1]);
+    can(0,.088,z,.32,.011,.186,k?red:0x418a9a);
+    box(.158,.045,z,.023,.028,.091,ivory);
+   }else if(id===41){
+    can(0,.034,z,.44,.068,.232,choose([0xd9a05b,0xc28742,0xe6be8a]));
+    can(0,.066,z,.47,.012,.248,0xebbe7f);
+    can(0,.072,z,.39,.003,.21,0x855432);
+    can(0,.027,z,.454,.008,.24,0x9c6332);
+   }else{
+    const hue=[0x31bbb5,0xe85b83,0x439ad9];
+    for(let j=0;j<3;j++)can(0,.016+j*.021,z,.4+j*.036,.032,.211+j*.013,hue[(j+k+1)%3]);
+    can(0,.073,z,.367,.004,.19,0x375d86);
+   }
+  }break;
+ case 40:
+  for(const k of [-1,0,1]){
+   const z=k*.255;
+   if(k===0){can(0,.012,z,.57,.022,.26,0xe0ad5e);can(0,.042,z,.38,.044,.18,0xd69547)}
+   else{
+    box(0,.032,z,.28,.064,.205,k>0?0xd96047:0x2d9690);
+    for(const j of [-1,1])box(0,.079,z+j*.059,.037,.036,.019,ivory);
+    box(0,.096,z,.037,.009,.138,ivory);
+   }
+  }break;
+ case 44:case 45:
+  for(let k=-1;k<=1;k++){
+   const z=k*.265;
+   can(0,.027,z,.315,.054,.173,id===44?0x39918c:0xb45329);
+   box(0,.072,z,.033,.05,.021,0x518448);
+   for(const j of [-1,1])round(j*.113,.089,z,.276,.042,.105,choose(leaves),0,j*.48);
+   if(id===44){
+    for(let j=-1;j<=1;j++)round(j*.128,.113,z+j*.034,.182,.044,.124,choose([0xfacc15,0xf97316,0xf472b6,0xfff6ce,0xef4444]));
+   }else tip(0,.112,z,.24,.067,.129,choose(leaves));
+  }break;
+ }
+};
+/* ร้านเสื้อผ้าใช้ตำแหน่งว่างในขอบเขตแผงเดิม เสาไฟอยู่ด้านข้างของราว หันเลนส์เข้าหาจุดกึ่งกลางเสมอ */
+const rackSpots=[];
+const addRacks=(st,ox,oy,oz,cs,sn,yaw,face)=>{
+ const {id,racks}=st.template,metal=0x475359,jeans=[0x355273,0x254469,0x537ca3,0x738fa9,0x293d55];
+ const rng=makeRng(seed,st.id^0xbc8255f),start=solidPos.length,farStart=coarsePos.length;
+ const bar=(x,y,z,w,h,d,color,far=false,rx=0)=>{
+  pushLocal(unitBox,ox,oy,oz,cs,sn,yaw,x*face,y,z,w,h,d,color,rx);
+  if(far)pushLocal(unitBox,ox,oy,oz,cs,sn,yaw,x*face,y,z,w,h,d,color,0,0,coarsePos,coarseCol);
+ };
+ for(let i=0;i<racks;i++){
+  const x=(racks===2?i:i-1)*.064;
+  bar(x,.34,0,.012,.014,.356,metal,true);
+  for(const z of [-.174,.174]){
+   bar(x,.17,z,.011,.34,.011,metal);
+   bar(x,.006,z,.056,.012,.017,metal);
+  }
+  for(let j=-2;j<=2;j++){
+   const z=.062*j,c=pick(rng,id===33?jeans:CLOTH_COLORS),h=id===37?.153:.12;
+   bar(x,.323,z,.007,.025,.007,metal);
+   if(id===33){
+    bar(x,.289,z,.046,.052,.042,c);
+    for(const side of [-1,1])bar(x,.201,z+side*.012,.041,.13,.018,c);
+    bar(x,.301,z,.048,.009,.043,0xa2b6cb);
+   }else{
+    bar(x,.315-h/2,z,.044,h,.034,c);
+    for(const side of [-1,1])bar(x,id===37?.256:.287,z+side*.022,.04,id===37?.092:.043,.012,c,false,side*.15);
+    if(id===37){
+     bar(x,.31,z,.048,.026,.037,0xe3d9bf);
+     bar(x+.022,.232,z,.004,.134,.004,0x344052);
+    }
+   }
+   // ระยะไกลใช้เพียงเงารวมของชุด ไม่เพิ่มเมชแยก
+   pushLocal(unitBox,ox,oy,oz,cs,sn,yaw,x*face,.241,z,.045,id===33?.171:h,.046,c,0,0,coarsePos,coarseCol);
+  }
+ }
+ const pole=xform(ox,oy,oz,cs,sn,.082*face,0,-.145),base=groundY(pole[0],pole[2]);
+ const source=new THREE.Vector3(pole[0],oy+.46,pole[2]);
+ const target=new THREE.Vector3(...xform(ox,oy,oz,cs,sn,(racks===2?.032:0)*face,.232,0));
+ const axis=target.clone().sub(source).normalize(),az=Math.atan2(axis.x,axis.z);
+ const tilt=Math.atan2(-axis.y,Math.hypot(axis.x,axis.z)),lens=source.clone().addScaledVector(axis,.023);
+ const spec=_LM.spotlight,ph=source.y-base;
+ if(!Number.isFinite(ph)||ph<=0){missingSupport=true;return}
+ for(const [P,C] of [[solidPos,solidCol],[coarsePos,coarseCol]]){
+  pushGeo(unitCyl,source.x,base+ph*.5,source.z,.012,ph,.012,spec.poleColor,0,0,0,P,C);
+  pushGeo(unitBox,source.x,source.y,source.z,.068,.042,.042,spec.housingColor,az,tilt,0,P,C);
+ }
+ pushGeo(unitBox,lens.x,lens.y,lens.z,.055,.031,.004,spec.lensColor,az,tilt,0,bulbPos,bulbCol);
+ rackSpots.push({id:st.stallId+"_rack_spot",x:lens.x,y:lens.y,z:lens.z,axis,target,
+  r:spec.r*_LM.rackSpot.glowScale,alpha:spec.alpha,tint:spec.tint,start,end:solidPos.length,farStart,farEnd:coarsePos.length});
+};
 const addMerchandise=(st,ox,oy,oz,cs,sn,yaw,tx,ty,tw,td)=>{
 const pr=st.product;
+if(st.template){
+ for(let i=0;i<colorSteps[st.baseProduct];i++)rngColor();
+ drawProducts(st,ox,oy,oz,cs,sn,yaw,tx,ty,tw,td);
+ return;
+}
 if(pr==="grilled"){
 pushLocal(unitBox,ox,oy,oz,cs,sn,yaw,tx,ty+.032,0,.58*tw,.048,.62*td,0x27272a);
 pushLocal(unitBox,ox,oy,oz,cs,sn,yaw,tx,ty+.058,0,.46*tw,.014,.50*td,EMBER_COL,0,0,bulbPos,bulbCol);
@@ -1122,29 +1409,6 @@ for(let k=0;k<4;k++)pushLocal(unitIco,ox,oy,oz,cs,sn,yaw,tx+((k%2)-.5)*.06,ty+.0
 const steam=xform(ox,oy,oz,cs,sn,tx,ty+0.086,-0.18*td);grillPts.push({x:steam[0],y:steam[1],z:steam[2]});
 pushLocal(unitCyl,ox,oy,oz,cs,sn,yaw,tx,ty+.045,-.18*td,.10,.075,.10,0xd4d4d8);
 for(let k=0;k<3;k++)pushLocal(unitCyl,ox,oy,oz,cs,sn,yaw,tx,ty+.022,.02*td+k*.09*td,.068,.028,.068,0xf8fafc);
-}else if(pr==="tarp_veg"){
-const cols=[0x15803d,0x4d7c0f,0x22c55e,0xf97316,0xdc2626,0xeab308];
-for(let k=-2;k<=2;k++)for(let m=-1;m<=1;m++){
-const sc=.8+.4*rngColor();
-pushLocal(unitIco,ox,oy,oz,cs,sn,yaw,tx+m*.09,ty+.022*sc,k*.15*td,.055*sc,.034*sc,.055*sc,pick(rngColor,cols));
-}
-}else if(pr==="fruit"){
-const cols=[0xfacc15,0xf97316,0xef4444,0x22c55e,0xa855f7];
-for(let k=-1;k<=1;k++){
-pushLocal(unitBox,ox,oy,oz,cs,sn,yaw,tx,ty+.022,k*.28*td,.62*tw,.038,.22*td,pick(rngColor,CRATE_COLORS));
-pushLocal(unitIco,ox,oy,oz,cs,sn,yaw,tx,ty+.050,k*.28*td,.44*tw,.038,.16*td,pick(rngColor,cols));
-}
-}else if(pr==="fresh_fish"){
-pushLocal(unitBox,ox,oy,oz,cs,sn,yaw,tx,ty+.018,0,.72*tw,.024,.76*td,0xe0f2fe);
-for(let k=-2;k<=2;k++)pushLocal(unitBox,ox,oy,oz,cs,sn,yaw,tx,ty+.034,k*.15*td,.11,.018,.032,pick(rngColor,[0x64748b,0x94a3b8,0x475569]));
-}else if(pr==="eggs"){
-for(let k=-1;k<=1;k++){
-pushLocal(unitBox,ox,oy,oz,cs,sn,yaw,tx,ty+.018,k*.26*td,.62*tw,.022,.20*td,0x9ca3af);
-for(let e=-1;e<=1;e++)pushLocal(unitIco,ox,oy,oz,cs,sn,yaw,tx+e*.045,ty+.034,k*.26*td,.026,.024,.026,0xfde68a);
-}
-}else if(pr==="local_sweets"){
-const cols=[0x4ade80,0xfde047,0xfb7185,0xfef3c7,0xc084fc];
-for(let k=-2;k<=2;k++)pushLocal(unitBox,ox,oy,oz,cs,sn,yaw,tx,ty+.018,k*.16*td,.58*tw,.022,.11*td,pick(rngColor,cols));
 }else if(pr==="popcorn"){
 // ถาดข้าวโพดคั่ว ถ้วยลาย และหลังคาตู้โปร่ง
 pushLocal(unitBox,ox,oy,oz,cs,sn,yaw,tx,ty+.016,0,.65*tw,.022,.62*td,0xfaf1d7);
@@ -1158,29 +1422,14 @@ for(let j=-2;j<=2;j++)pushLocal(unitBox,ox,oy,oz,cs,sn,yaw,tx,ty+.145,j*.136*td,
 pushLocal(unitCyl,ox,oy,oz,cs,sn,yaw,tx,ty+.020,-.12*td,.13,.024,.13,0x27272a);
 pushLocal(unitCyl,ox,oy,oz,cs,sn,yaw,tx,ty+.034,-.12*td,.085,.008,.085,0xfde047);
 pushLocal(unitBox,ox,oy,oz,cs,sn,yaw,tx,ty+.025,.16*td,.09,.036,.12,0xfef9c3);
-}else if(pr==="herbal_drink"){
-const cols=[0xb91c1c,0xd97706,0x15803d,0x7c3aed,0xeab308];
-for(let k=-2;k<=2;k++)pushLocal(unitCyl,ox,oy,oz,cs,sn,yaw,tx,ty+.042,k*.15*td,.044,.068,.044,pick(rngColor,cols));
 }else if(pr==="coconut"){
 for(let k=-2;k<=2;k++)pushLocal(unitIco,ox,oy,oz,cs,sn,yaw,tx+(k%2)*.03,ty+.032,k*.15*td,.062,.058,.062,pick(rngColor,[0x16a34a,0x4d7c0f,0xfef3c7]));
 }else if(pr==="ice_cream"){
 pushLocal(unitCyl,ox,oy,oz,cs,sn,yaw,tx,ty+.055,0,.14,.095,.14,0x94a3b8);
 pushLocal(unitCone,ox,oy,oz,cs,sn,yaw,tx,ty+.11,.15*td,.042,.055,.042,0xfef3c7);
 pushLocal(unitIco,ox,oy,oz,cs,sn,yaw,tx,ty+.14,.15*td,.038,.032,.038,0xf472b6);
-}else if(pr==="clothes"){
-for(let k=-2;k<=2;k++)pushLocal(unitBox,ox,oy,oz,cs,sn,yaw,tx,ty+.024,k*.16*td,.56*tw,.034,.12*td,pick(rngColor,CLOTH_COLORS));
 }else if(pr==="shoes"){
 for(let k=-2;k<=2;k++)for(const s2 of[-1,1])pushLocal(unitBox,ox,oy,oz,cs,sn,yaw,tx+s2*.055,ty+.018,k*.15*td,.062,.024,.032,pick(rngColor,[0x18181b,0xf4f4f5,0xdc2626,0x2563eb,0x92400e]));
-}else if(pr==="woven_bamboo"){
-for(let k=-1;k<=1;k++)pushLocal(unitCyl,ox,oy,oz,cs,sn,yaw,tx,ty+.040,k*.26*td,.11,.068,.11,pick(rngColor,[0xd9a05b,0xc28742,0xe6be8a]));
-}else if(pr==="flowers"){
-const cols=[0xfacc15,0xf97316,0xf472b6,0xfef9c3,0xef4444];
-for(let k=-2;k<=2;k++)pushLocal(unitIco,ox,oy,oz,cs,sn,yaw,tx,ty+.034,k*.15*td,.06,.048,.06,pick(rngColor,cols));
-}else if(pr==="plants"){
-for(let k=-1;k<=1;k++){
-pushLocal(unitCyl,ox,oy,oz,cs,sn,yaw,tx,ty+.028,k*.26*td,.068,.048,.068,0xb45309);
-pushLocal(unitIco,ox,oy,oz,cs,sn,yaw,tx,ty+.072,k*.26*td,.088,.072,.088,pick(rngColor,[0x15803d,0x22c55e,0x4d7c0f]));
-}
 }else if(pr==="balloons_toys"){
 const cols=[0xef4444,0x3b82f6,0xfacc15,0xec4899,0x22c55e];
 for(let k=-1;k<=1;k++)pushLocal(unitBox,ox,oy,oz,cs,sn,yaw,tx,ty+.026,k*.24*td,.075,.042,.075,pick(rngColor,cols));
@@ -1318,17 +1567,9 @@ addMerchandise(st,ox,oy,oz,cs,sn,yaw,0,.21,.20,.32);
 pushLocal(unitBox,ox,oy,oz,cs,sn,yaw,faceDir*.08,.365,0,.008,.03,.008,0x111827,0,0,cablePos,cableCol);
 pushLocal(unitIco,ox,oy,oz,cs,sn,yaw,faceDir*.08,.338,0,.032,.034,.032,WARM_BULB,0,0,bulbPos,bulbCol);
 }else{
-pushLocal(unitBox,ox,oy,oz,cs,sn,yaw,0,.34,0,.018,.018,.38,0x475359);
-pushLocal(unitBox,ox,oy,oz,cs,sn,yaw,0,.34,0,.018,.018,.38,0x475359,0,0,coarsePos,coarseCol);
-for(const sz of[-.18,.18]){
-pushLocal(unitBox,ox,oy,oz,cs,sn,yaw,0,.17,sz,.018,.34,.018,0x475359);
-pushLocal(unitBox,ox,oy,oz,cs,sn,yaw,0,.012,sz,.20,.016,.022,0x475359);
-}
-for(let k=-2;k<=2;k++){
-const c=pick(rngColor,CLOTH_COLORS);
-pushLocal(unitBox,ox,oy,oz,cs,sn,yaw,0,.24,k*.065,.095,.14,.048,c);
-pushLocal(unitBox,ox,oy,oz,cs,sn,yaw,0,.24,k*.065,.095,.14,.048,c,0,0,coarsePos,coarseCol);
-}
+// คงลำดับสีโครงร้านถัดไปและหลอดเดิมบนราวกลาง
+for(let k=0;k<(st.reservedTent?10:5);k++)rngColor();
+addRacks(st,ox,oy,oz,cs,sn,yaw,faceDir);
 pushLocal(unitBox,ox,oy,oz,cs,sn,yaw,faceDir*.04,.36,0,.04,.010,.010,0x1f2937,0,0,cablePos,cableCol);
 pushLocal(unitIco,ox,oy,oz,cs,sn,yaw,faceDir*.065,.345,0,.028,.030,.028,WARM_BULB,0,0,bulbPos,bulbCol);
 }
@@ -1351,7 +1592,10 @@ const sc=ballPit.scale,S=ballPit.size,hS=.5*S,cr=ballPit.radius;
 const floorT=.05*sc,wallH=.18*sc,wallT=.075*sc,towerH=.42*sc;
 const bpFace=1,rightSign=1;
 const isSpace=ballPit.theme==="space_adventure";
-const pal=isSpace?{floor:0x1e3a8a,w0:0x2563eb,w1:0x06b6d4,w2:0x7c3aed,w3:0x38bdf8,tower:0x4f46e5,cap:0xfacc15,slide:0x22d3ee,climb:0xf59e0b,deck:0x312e81,seam:0x93c5fd}:{floor:0x38bdf8,w0:0xef4444,w1:0xfacc15,w2:0x3b82f6,w3:0x22c55e,tower:0xec4899,cap:0xfacc15,slide:0xfacc15,climb:0xef4444,deck:0x2563eb,seam:0xfef08a};
+const isMelon=ballPit.theme==="watermelon",isUfo=ballPit.theme==="alien_ufo";
+const pal=isMelon?{floor:0xfde9a1,w0:0x17814e,w1:0x8dca43,w2:0xf84955,w3:0xfe815a,tower:0x49ae55,cap:0xf9ce54,slide:0xff6470,climb:0x1b9562,deck:0xe0334e,seam:0xfff4c9}
+ :isUfo?{floor:0x638cd6,w0:0x6753ad,w1:0x27b7ac,w2:0x80e6c6,w3:0xff8e7d,tower:0x484b9b,cap:0xffce69,slide:0x40cad0,climb:0xff9a66,deck:0x4756a8,seam:0xabf1ec}
+ :isSpace?{floor:0x1e3a8a,w0:0x2563eb,w1:0x06b6d4,w2:0x7c3aed,w3:0x38bdf8,tower:0x4f46e5,cap:0xfacc15,slide:0x22d3ee,climb:0xf59e0b,deck:0x312e81,seam:0x93c5fd}:{floor:0x38bdf8,w0:0xef4444,w1:0xfacc15,w2:0x3b82f6,w3:0x22c55e,tower:0xec4899,cap:0xfacc15,slide:0xfacc15,climb:0xef4444,deck:0x2563eb,seam:0xfef08a};
 /* ฐานเป่าลมหนานุ่ม + ขอบโค้ง (ไม่เป็นกล่องเหลี่ยมคม) */
 /* ผิวพื้นแบ่งช่องให้ shader ยุบเฉพาะรอยเท้า ขอบล่างตามตลิ่ง */
 const nFloor=12;
@@ -1383,6 +1627,107 @@ for(let i=0;i<rim.length;i++){
  tri(...pad(...a,0),...pad(...b,0),...v,pal.w0,coarsePos,coarseCol);
  tri(...pad(...a,0),...v,...u,pal.w0,coarsePos,coarseCol);
 }
+/* สองธีมโค้งใช้พื้น ทางขึ้น ทางลง และช่องผ่านของเด็กชุดเดียวกับบ้านลมเดิม
+   สร้างผิวจากวงหน้าตัดในพิกัดบ้านลม แล้วรวมลงแบตช์ใกล้และไกลที่มีอยู่ */
+function roundedHouse(far){
+ const P=far?coarsePos:bpWallPos,C=far?coarseCol:bpWallCol;
+ const slices=far?8:14,around=far?5:8;
+ const q=(a,b,c,d,col)=>quad(bx,by,bz,cs,sn,a,b,c,d,col,P,C);
+ const world=v=>xform(bx,by,bz,cs,sn,...v);
+ const face=(a,b,c,col)=>tri(...world(a),...world(b),...world(c),col,P,C);
+ // ผิวทรงรีแบบมีเหลี่ยม มีขั้วร่วม ไม่ซ้อนทรงกระบอกเป็นเสา
+ function cushion(x,y,z,rx,ry,rz,col,n=far?6:10,layers=far?3:5){
+  let ring=null;
+  for(let j=1;j<layers;j++){
+   const lat=Math.PI*(j/layers-.5),r=Math.cos(lat),row=[];
+   for(let i=0;i<n;i++){
+    const a=2*Math.PI*i/n;
+    row.push([x+rx*r*Math.cos(a),y+ry*Math.sin(lat),z+rz*r*Math.sin(a)]);
+   }
+   for(let i=0;i<n;i++){
+    const k=(i+1)%n;
+    if(ring)q(ring[i],row[i],row[k],ring[k],col);
+    else face([x,y-ry,z],row[i],row[k],col);
+    if(j===layers-1)face(row[i],[x,y+ry,z],row[k],col);
+   }
+   ring=row;
+  }
+ }
+ // ท่อหน้าตัดรีไล่ความพองตามเส้นโค้ง ทั้งสองปลายฝังในเบาะมุม
+ function tube(path,color,n=slices){
+  let last=null;
+  for(let i=0;i<=n;i++){
+   const t=i/n,[x,y,z,r]=path(t),a=path(Math.max(0,t-.002)),b=path(Math.min(1,t+.002));
+   const dx=b[0]-a[0],dy=b[1]-a[1],dz=b[2]-a[2],len=Math.hypot(dx,dy,dz)||1;
+   const h=Math.hypot(dx,dz)||1,ux=dz/h,uz=-dx/h,row=[];
+   for(let j=0;j<around;j++){
+    const ang=j*2*Math.PI/around,u=r*Math.cos(ang),v=r*Math.sin(ang);
+    row.push([x+ux*u-dx*dy*v/(h*len),y+h*v/len,z+uz*u-dz*dy*v/(h*len)]);
+   }
+   if(last)for(let j=0;j<around;j++){
+    const k=(j+1)%around;
+    q(last[j],last[k],row[k],row[j],color(t,j));
+   }
+   last=row;
+  }
+ }
+ const r=hS-cr,rear=-r;
+ for(const sign of [-1,1]){
+  const edge=sign*r;
+  tube(t=>[(2*t-1)*r,.153+.054*Math.sin(t*Math.PI*3)**2,edge,.119+.012*Math.cos(t*4*Math.PI)],
+   (t,j)=>j===2?pal.seam:sign>0?pal.w0:pal.w1,far?5:10);
+  cushion(r,.2,edge,.134,.193,.135,pal.w2);
+  cushion(rear,.31,edge,.133,.306,.132,pal.tower);
+  cushion(hS-.105,.126,sign*.436,.099,.121,.279,pal.w1);
+ }
+ cushion(rear,.217,0,.128,.211,.727,pal.w0,far?8:12);
+ // ช่องเข้ากลางเดิม เว้นส่วนกลางและเผื่อความสูงศีรษะ
+ tube(t=>[r,.218+.576*Math.sin(t*Math.PI)+.044*Math.sin(3*t*Math.PI),
+  r*(2*t-1),.091+.016*Math.sin(3*t*Math.PI)**2],
+  (t,j)=>j<2?pal.seam:j===2?pal.cap:pal.w0);
+ if(isMelon){
+  // ซีกแตงโมหงายหน้าตัดมาทางทางเข้า เนื้อโค้งนูน เปลือกสองชั้นและเมล็ดฝังผิว
+  const cy=.356;
+  const slice=(angle,rad,x)=>[x,cy+.69*rad*Math.sin(angle),-.69*rad*Math.cos(angle)];
+  const center=[rear+.113,cy,0],back=[rear-.102,cy,0];
+  for(let i=0;i<slices;i++){
+   const t=Math.PI*i/slices,u=Math.PI*(i+1)/slices;
+   const a=slice(t,.81,rear+.081),b=slice(u,.81,rear+.081);
+   const c=slice(t,.89,rear+.073),d=slice(u,.89,rear+.073);
+   const g=slice(t,1,rear),h=slice(u,1,rear);
+   const m=slice(t,.88,rear-.083),n=slice(u,.88,rear-.083);
+   face(center,a,b,pal.w2);q(a,c,d,b,pal.seam);q(c,g,h,d,pal.w1);
+   q(g,m,n,h,pal.w0);face(back,n,m,i%2?pal.w1:pal.w0);
+  }
+  for(const side of [0,Math.PI]){
+   const a=slice(side,.81,rear+.081),b=slice(side,.89,rear+.073),c=slice(side,1,rear),d=slice(side,.88,rear-.083);
+   const row=side?[center,a,b,c,d,back]:[back,d,c,b,a,center];
+   for(let i=1;i<row.length-1;i++)face(row[0],row[i],row[i+1],pal.w0);
+  }
+  for(const j of [-2,-1,0,1,2]){
+   const v=slice(Math.PI/2+j*.53,.615,rear+.091);
+   cushion(...v,.014,.048,.027,0x41272b,6,3);
+  }
+  if(!far)for(const side of [-1,1])cushion(rear-.008,.979,side*.084,.075,.089,.161,side<0?pal.w1:pal.w0);
+ }else{
+  // จานบินทรงแบนซ้อนขอบวงรีและโดมมน มีใบหน้าเอเลี่ยนอยู่กลางโดม
+  cushion(rear,.526,0,.129,.424,.636,pal.tower,far?8:14);
+  cushion(rear,.84,0,.131,.166,.768,pal.w0,far?10:16);
+  cushion(rear,.887,0,.137,.104,.746,pal.seam,far?10:16);
+  cushion(rear,.969,0,.119,.282,.394,pal.slide,far?8:14);
+  cushion(rear+.057,.998,0,.081,.203,.244,0x91e9ad,far?8:12);
+  for(const sign of [-1,1])cushion(rear+.13,1.041,sign*.105,.021,.071,.053,0x21264f,far?5:8,4);
+  if(!far){
+   for(const k of [-2,-1,0,1,2]){
+    const z=.247*k;
+    cushion(rear+.127*Math.sqrt(1-(z/.747)**2),.842,z,.025,.044,.065,k%2?pal.cap:pal.w3,7,4);
+   }
+   cushion(rear+.133,.963,0,.014,.014,.051,0x236366,6,3);
+  }
+ }
+}
+if(isMelon||isUfo){roundedHouse(false);roundedHouse(true)}
+else{
 for(const sign of [-1,1]){
  const z=sign*(hS-cr),x=cr-hS;
  pushLocal(unitCyl,bx,by,bz,cs,sn,yaw,0,.14,z,.22,S-2*cr,.22,sign>0?pal.w1:pal.w2,0,Math.PI/2,coarsePos,coarseCol);
@@ -1435,6 +1780,7 @@ for(let i=0;i<=28;i++){
  }
  ring=row;
 }
+}
 /* สไลเดอร์กว้าง 85% ด้านซ้าย + ทางปีน 15% ด้านขวา (มองจากทางเข้า) พร้อมขอบข้างโค้งเป่าลม */
 const slideW=.64*sc,slide85=.85*slideW,climb15=.15*slideW;
 const deckH=.34*sc,backX=-(hS-.16*sc),frontX=.08*sc;
@@ -1455,7 +1801,7 @@ for(let k=0;k<risers;k++){
  pushLocal(unitBox,bx,by,bz,cs,sn,yaw,sx,bottom+h/2,climbZCenter,run+.001,h,climb15,pal.climb,0,0,bpWallPos,bpWallCol);
  pushLocal(unitCyl,bx,by,bz,cs,sn,yaw,sx,sy-.024,climbZCenter,run*1.09,climb15,.05,k%2?pal.climb:pal.seam,Math.PI/2,0,bpWallPos,bpWallCol);
 }
-const ballCols=isSpace?[0x38bdf8,0x818cf8,0xfacc15,0x22d3ee,0xc084fc,0xf472b6]:[0xef4444,0x3b82f6,0xfacc15,0x22c55e,0xf97316,0xec4899];
+const ballCols=isMelon||isUfo?[pal.cap,pal.w1,pal.w2,pal.w3,pal.seam,pal.tower]:isSpace?[0x38bdf8,0x818cf8,0xfacc15,0x22d3ee,0xc084fc,0xf472b6]:[0xef4444,0x3b82f6,0xfacc15,0x22c55e,0xf97316,0xec4899];
 for(let k=0;k<32;k++){
 const lx=.06*sc+(.34*sc)*rngColor()+(rngColor()-.5)*(.10*sc);
 const lz=(rngColor()-.5)*(S-.26*sc);
@@ -1538,7 +1884,12 @@ recvSurf=buildRecvIndex(gMinX,gMaxX,gMinZ,gMaxZ);
 /* วางเสาสปอร์ตไลท์บ้านลมแบบหลบสิ่งกีดขวางใช้ร่วมกันทุกตลาด (ตำแหน่งเดิม -> กระจกอีกฝั่ง -> ขยับระยะจำกัด -> งดวางหากไม่ปลอดภัย) */
 const roadPoint=sampleRoadS(ballPit.s);
 const side0=-Math.sign((roadPoint.x-bx)*sn+(roadPoint.z-bz)*cs)||-1;
-const px0=.16*S,pz0=side0*(hS+.30*S),poleH=.28*S;
+// ระยะอิงขนาดและแกนท้องถิ่นของบ้านลม ค่ากลางเลือกด้านและจุดเริ่มต้นได้แยกตามตลาด
+const rule=_LM.ballPitSpot,loc=rule.positions[marketId]||rule;
+const sign=loc.side===1||loc.side===-1?loc.side:side0;
+const px0=Math.max(-hS,Math.min(hS,(loc.along??rule.along)*S));
+const pz0=sign*(hS+Math.max(.16,Math.min(.62,loc.clearance??rule.clearance))*S);
+const poleH=rule.height*S;
 const spotTrunks=areaWalkGraph?.treeTrunks||(()=>{
 const arr=[];
 if(p.scene){
@@ -1551,7 +1902,7 @@ for(let i=0;i<o.count;i++){o.getMatrixAt(i,m4);m4.decompose(vp,vq,vs);if(Math.ab
 return arr;
 })();
 const segPtDist=(px,pz,ax,az,bx2,bz2)=>{const dx=bx2-ax,dz=bz2-az,l2=dx*dx+dz*dz;if(l2<1e-8)return Math.hypot(px-ax,pz-az);const t=Math.max(0,Math.min(1,((px-ax)*dx+(pz-az)*dz)/l2));return Math.hypot(px-(ax+dx*t),pz-(az+dz*t))};
-const spotStep=.22,maxShift=Math.max(.44,hS*.55);
+const spotStep=rule.step,maxShift=Math.max(.44,hS*.55);
 const spotCands=[{px:px0,pz:pz0,mode:"original",disp:0,sidePri:0},{px:px0,pz:-pz0,mode:"mirror",disp:.01,sidePri:1}];
 for(let k=1;k*spotStep<=maxShift+1e-4;k++){
 const sh=k*spotStep;
@@ -1561,6 +1912,15 @@ if(Math.abs(cpx)>hS+.12)continue;
 spotCands.push({px:cpx,pz:pz0,mode:"shift_orig",disp:sh,sidePri:0});
 spotCands.push({px:cpx,pz:-pz0,mode:"shift_mirror",disp:sh,sidePri:1});
 }
+}
+// เปลี่ยนระยะห่างได้หากแนวเดิมถูกต้นไม้ ทางเดิน หรือร้านค้าบัง
+for(const distance of rule.alternatives){
+ const z=sign*(hS+distance*S);
+ if(Math.abs(z-pz0)<1e-5)continue;
+ for(const dx of [0,spotStep,-spotStep,2*spotStep,-2*spotStep])for(const side of [1,-1]){
+  const px=px0+dx;if(Math.abs(px)>hS+.12)continue;
+  spotCands.push({px,pz:side*z,mode:"relocate",disp:Math.hypot(dx,z-pz0),sidePri:side===1?0:1});
+ }
 }
 const spotRejected=[];
 let chosenSpot=null;
@@ -1599,17 +1959,16 @@ if(!chosenSpot){
 const shifts=[];
 for(let i=2;i<spotCands.length;i++){
 const r=evalSpotCand(spotCands[i]);
-if(r.ok)shifts.push({...spotCands[i],...r});
-else spotRejected.push({mode:spotCands[i].mode,reason:r.reason});
+if(r.ok&&r.beamClear)shifts.push({...spotCands[i],...r});
+else spotRejected.push({mode:spotCands[i].mode,reason:r.ok?"beam_blocked":r.reason});
 }
-shifts.sort((a,b)=>(a.disp-b.disp)||((b.beamClear?1:0)-(a.beamClear?1:0))||(a.sidePri-b.sidePri));
-if(shifts.length&&shifts[0].beamClear)chosenSpot=shifts[0];
-else if(shifts.length)spotRejected.push({mode:"shift_all",reason:"beam_blocked"});
+shifts.sort((a,b)=>(a.disp-b.disp)||(a.sidePri-b.sidePri));
+if(shifts.length)chosenSpot=shifts[0];
 }
 if(chosenSpot){
 const lampYaw=yaw+Math.atan2(-chosenSpot.px,-chosenSpot.pz);
 const source=new THREE.Vector3(chosenSpot.wx,chosenSpot.baseY+poleH,chosenSpot.wz);
-const target=new THREE.Vector3(bx,by+.62*S,bz);
+const target=new THREE.Vector3(bx,by+rule.aimHeight*S,bz);
 const tilt=Math.atan2(source.y-target.y,Math.hypot(chosenSpot.px,chosenSpot.pz));
 const axis=target.clone().sub(source).normalize();
 const lens=source.clone().addScaledVector(axis,.068);
@@ -1618,7 +1977,7 @@ for(const [P,C] of [[solidPos,solidCol],[coarsePos,coarseCol]]){
  pushGeo(unitBox,source.x,source.y,source.z,.21,.13,.13,_LM.spotlight.housingColor,lampYaw,tilt,0,P,C);
 }
 pushGeo(unitBox,lens.x,lens.y,lens.z,.17,.095,.012,_LM.spotlight.lensColor,lampYaw,tilt,0,bulbPos,bulbCol);
-spot={id:marketId+"_bp_spot",x:lens.x,y:lens.y,z:lens.z,r:_LM.spotlight.r,alpha:_LM.spotlight.alpha,tint:[..._LM.spotlight.tint],axis};
+spot={id:marketId+"_bp_spot",x:lens.x,y:lens.y,z:lens.z,r:_LM.spotlight.r,alpha:_LM.spotlight.alpha,tint:[..._LM.spotlight.tint],axis,target};
 marketFixtures.push(spot);
 spotlightAudit={status:"PLACED",mode:chosenSpot.mode,wx:+chosenSpot.wx.toFixed(3),baseY:+chosenSpot.baseY.toFixed(3),wz:+chosenSpot.wz.toFixed(3),disp:+chosenSpot.disp.toFixed(3),rejectedCount:spotRejected.length};
 }else{
@@ -1673,6 +2032,16 @@ function lampWeights(arr){
   }
   if(tint)for(let k=0;k<3;k++)result[i+k]=Math.min(255,Math.round((isSpot?155*closest:151*closest*closest)*tint[k]));
  }
+ // อบแสงตามแกนเฉพาะจุดยอดในร้านของโคมนี้ กันแสงรั่วไปยังร้านอื่นและฉากหลัง
+ if(arr===solidPos||arr===coarsePos)for(const f of rackSpots){
+  const far=arr===coarsePos,end=far?f.farEnd:f.end;
+  for(let i=far?f.farStart:f.start;i<end;i+=3){
+   const x=arr[i]-f.x,y=arr[i+1]-f.y,z=arr[i+2]-f.z;
+   const dot=(x*f.axis.x+y*f.axis.y+z*f.axis.z)/Math.max(.001,Math.hypot(x,y,z));
+   const power=_LM.rackSpot.power*THREE.MathUtils.smoothstep(dot,_LM.rackSpot.coneOuter,_LM.rackSpot.coneInner);
+   for(let k=0;k<3;k++)result[i+k]=Math.max(result[i+k],Math.min(255,Math.round(power*f.tint[k])));
+  }
+ }
  return new THREE.BufferAttribute(result,3,true)
 }
 const makeBatch=(posArr,colArr,mat,renderOrder,name)=>{
@@ -1718,37 +2087,15 @@ uTime:{value:0},
 uFloorBase:{value:ballPit?ballPit.y:0},
 uFloorThick:{value:bpData?bpData.floorT:.095},
 uCap:{value:0},
-uWallFlex:{value:.015},
+uWallFlex:{value:BALL_PIT_MOTION.wallFlex},
+uHouseCenter:{value:new THREE.Vector2(ballPit?.x||0,ballPit?.z||0)},uRebound:{value:0},
 uKids:{value:bpKidVecs}
 };
 let bpWallMesh=null,bpBallNearMesh=null,bpBallMidMesh=null,matBp=null;
 if(bpWallPos.length){
 matBp=new THREE.MeshLambertMaterial({vertexColors:!0,flatShading:!0,emissiveIntensity:0,transparent:!0,opacity:0});
 matBp.onBeforeCompile=sh=>{
-sh.uniforms.uTime=bounceUniforms.uTime;
-sh.uniforms.uFloorBase=bounceUniforms.uFloorBase;
-sh.uniforms.uFloorThick=bounceUniforms.uFloorThick;
-sh.uniforms.uCap=bounceUniforms.uCap;
-sh.uniforms.uWallFlex=bounceUniforms.uWallFlex;
-sh.uniforms.uKids=bounceUniforms.uKids;
-const header="uniform float uTime;uniform float uFloorBase;uniform float uFloorThick;uniform float uCap;uniform float uWallFlex;uniform vec4 uKids[8];\n";
-const body=`#include <begin_vertex>
-float relY=position.y-uFloorBase;
-float anchorMask=smoothstep(0.008,0.025,relY);
-float floorMask=anchorMask*(1.0-smoothstep(uFloorThick*1.05,uFloorThick*1.65,relY));
-float wallMask=smoothstep(uFloorThick*1.1,uFloorThick*2.6,relY);
-float impSum=0.0;
-for(int i=0;i<8;i++){
-if(uKids[i].w>0.5){
-vec2 dd=position.xz-uKids[i].xy;
-float d2=dot(dd,dd);
-impSum+=uKids[i].z*exp(-d2*14.0);
-}
-}
-float clampedImp=min(impSum,uCap);
-transformed.y-=clampedImp*uFloorThick*floorMask;
-transformed.y+=sin(uTime*3.2+position.x*4.0+position.z*4.0)*uFloorThick*uWallFlex*clampedImp*wallMask;`;
-sh.vertexShader=header+sh.vertexShader.replace("#include <begin_vertex>",body);reflected(sh);
+applyBallPitMotion(sh,bounceUniforms);reflected(sh);
 };
 ownedMats.push(matBp);
 bpWallMesh=makeBatch(bpWallPos,bpWallCol,matBp,6,"market-ballpit");
@@ -1875,6 +2222,7 @@ return m;
 }
 const glowNearMesh=buildGlowMesh(_LM.glow.nearRes,"market-glow-near"),glowFarMesh=buildGlowMesh(_LM.glow.farRes,"market-glow-far");
 glowFarMesh.visible=false;
+marketFixtures.push(...rackSpots);
 const unregMarketGlow=typeof p.lighting?.registerMarketGlow==="function"?p.lighting.registerMarketGlow(marketId,marketFixtures):null;
 
 /* ควันปิ้งย่างบน GPU เฉพาะเมื่อมีร้านปิ้งย่างจริงในผัง */
@@ -2019,7 +2367,7 @@ ballPitScale:ballPit?.scale||0,
 ballPitSize:ballPit?.size||0,
 ballPitRadius:ballPit?.radius||0,
 playgroundOmittedReason,
-fixtureCount:marketFixtures.length,spotlightAudit,glowStats,
+rackSpotCount:rackSpots.length,fixtureCount:marketFixtures.length,spotlightAudit,glowStats,
 publicStreetLamps:0,
 overlapCount,
 totalLen:+totalLen.toFixed(4),
@@ -2048,5 +2396,10 @@ applyVisualState,
 dispose
 };
 }
-/* คืนคู่ธีมบ้านลมประจำเซสชันแบบไม่ขึ้นกับลำดับการโหลด */
-export function getSessionBallPitTheme(e,t){const r=getSessionSeed(t),n=makeRng(r,0x51a7b3c9)()<.5;return"chiang_saen_walking_street"===e?n?"space_adventure":"rainbow_castle":"thursday_klongthom"===e?n?"rainbow_castle":"space_adventure":n?"space_adventure":"rainbow_castle"}
+/* ใช้ลำดับเดียวต่อเซสชัน ไม่เปลี่ยนตามลำดับโหลดหรือระดับรายละเอียด */
+export const BALL_PIT_THEMES=Object.freeze(["space_adventure","rainbow_castle","watermelon","alien_ufo"]);
+const themeSlots=["chiang_saen_walking_street","thursday_klongthom","sunday_morning_market","sinsomboon_market"];
+export function getSessionBallPitTheme(id,seed){
+ const order=shuffle(makeRng(getSessionSeed(seed),0x51a7b3c9),BALL_PIT_THEMES);
+ return order[Math.max(0,themeSlots.indexOf(id))];
+}
