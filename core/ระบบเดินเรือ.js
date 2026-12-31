@@ -34,6 +34,41 @@ export const NAV_POLICY=_F({
   minTau:.1,
   stopThreshold:.02,
   loadFactor:.5
+ }),
+ /* ค่าพารามิเตอร์วัดร่องน้ำ กริดน้ำ และมาสก์ผิวน้ำที่รวมศูนย์จากออฟเจ็กต์เดิม (คงค่าเดิมทุกตัว) */
+ corridor:_F({
+  subdivisions:176,
+  offsetCandidates:_F([.8,1.4,2.1,2.8])
+ }),
+ wetMask:_F({
+  size:256,
+  bounds:_F([-60,270,-245,180]),
+  depthOffset:.012,
+  depthSpan:.022
+ }),
+ portWaterGrid:_F({
+  width:330,
+  height:425,
+  originX:-60,
+  originZ:-245,
+  bankProbeRadius:.52,
+  bankDepthMargin:.018,
+  gridDepthMargin:.021,
+  minBankSpanWidth:7,
+  bankScanLeft:19,
+  bankScanRight:23,
+  bankScanStep:.5,
+  spotExclZ:2.4,
+  spotExclX:1.55,
+  maxDistCap:32,
+  minPassDist:1.95,
+  startRow:6,
+  targetCol:322,
+  arcLengthDivisions:1200,
+  startRefZ:21
+ }),
+ laneSamples:_F({
+  subdivisions:700
  })
 });
 
@@ -467,7 +502,11 @@ export function invalidateNavigation(ctx){
  if(!ctx)return;
  ctx._navCacheKey=null;
  ctx._navCorridorMeta=null;
- /* ไม่ลบ Reservation หรือ Narrow Lock ที่ยังมีผลอยู่ เปลี่ยนสถานะเป็น Mapping Invalid เพื่อกันการเข้าใหม่จนกว่าจะ Reconcile */
+ ctx._navCorridorData=null;
+ ctx._navWaterGrid=null;
+ ctx._navWetMask=null;
+ ctx._navDirectedRoutes=null;
+ ctx._navDirectedRouteAudit=null;
  ctx.navTraffic?.markMappingInvalid?.();
 }
 
@@ -671,6 +710,7 @@ export function buildCertifiedCargoLanes(ctx){
   return!0;
  }
  ctx.cargoLanes=[];
+ ctx._navCorridorData=null;
  ctx.cargoBoot=!0;
  /* ห้ามล้าง Reservation ที่ยังมีผลอยู่ เปลี่ยนสถานะเป็น Mapping Invalid จนกว่าจะสร้างและ Reconcile เสร็จ */
  ctx.navTraffic?.markMappingInvalid?.();
@@ -1316,4 +1356,250 @@ export function createNavTraffic(ctx,deps){
    return cap;
   }
  };
+}
+
+/* ============================================================================
+ * ศูนย์กลางข้อมูลน้ำ ร่องน้ำ และมาสก์ผิวน้ำ (Central Water Map Ownership)
+ * รวมการวัดพื้นที่น้ำแบบสถิตทั้งหมดไว้ใน Core ภายใต้ Cache Lifecycle เดียวกัน
+ * ============================================================================ */
+
+function _terrainWaterKey(ctx){
+ const s=ctx?.state;
+ if(!s)return null;
+ return[s.townHm?.data,s.wideHm?.data,s.waterLevelPct,s.bankBuffer,s.wideSizeKm,s.wideShiftX,s.wideShiftZ,s.offsetX,s.offsetZ,s.heightScale];
+}
+
+function _bumpStat(ctx,field){
+ if(!ctx)return;
+ if(!ctx._navBuildStats)ctx._navBuildStats={builds:0,cacheHits:0,lastBuildMs:0};
+ ctx._navBuildStats[field]=(ctx._navBuildStats[field]||0)+1;
+}
+
+/* 1. วัดแนวตลิ่งปลอดภัยสำหรับตั้งท่าเรือโดยสาร (ย้ายจาก objects/เรือและท่าเรือ.js โดยคงพารามิเตอร์เดิมทั้งหมด) */
+export function samplePortBankSpan(ctx,z,side){
+ if(!ctx||!ctx.state||"function"!=typeof ctx.sampleRepairedTerrain||!ctx.mekongFlowLUT?.segs?.length||!Number.isFinite(z))return null;
+ const cfg=NAV_POLICY.portWaterGrid;
+ const segs=ctx.mekongFlowLUT.segs;
+ const lim=ctx.state.waterLevelPct/100-cfg.bankDepthMargin;
+ const r=cfg.bankProbeRadius;
+ const wet=(x,zz)=>{
+  const pts=[[0,0],[r,0],[-r,0],[0,r],[0,-r]];
+  for(const[dx,dz]of pts){
+   if(ctx.sampleRepairedTerrain(x+dx,zz+dz)>=lim)return!1;
+  }
+  return!0;
+ };
+ let bestSeg=segs[0],bestD=1/0;
+ for(const sg of segs){
+  const u=Math.max(0,Math.min(1,(z-sg.az)/(sg.dz||1e-5)));
+  const d=Math.abs(sg.az+u*sg.dz-z);
+  if(d<bestD){bestD=d;bestSeg=sg}
+ }
+ const u0=Math.max(0,Math.min(1,(z-bestSeg.az)/(bestSeg.dz||1e-5)));
+ const centerX=bestSeg.ax+u0*bestSeg.dx;
+ let chosen=null;
+ for(let x=centerX-cfg.bankScanLeft;x<centerX+cfg.bankScanRight;){
+  if(!wet(x,z)){x+=cfg.bankScanStep;continue}
+  const start=x;
+  for(;x<centerX+cfg.bankScanRight&&wet(x,z);)x+=cfg.bankScanStep;
+  if(x-start>=cfg.minBankSpanWidth&&(!chosen||x-start>chosen.width)){
+   chosen={x:side<0?start:x-cfg.bankScanStep,z,width:x-start};
+  }
+ }
+ return chosen;
+}
+
+/* 2. สร้างกริดน้ำ 330x425 (140,250 ช่อง) และเส้นทางร่องน้ำหลัก cargoPath ส่วนกลาง (ย้ายจาก objects/เรือและท่าเรือ.js) */
+export function buildCentralCargoPath(ctx,ports){
+ if(!ctx||!ctx.state||"function"!=typeof ctx.sampleRepairedTerrain||!ctx.THREE)return{certified:!1,cargoPath:null,cargoStart:.5};
+ const cfg=NAV_POLICY.portWaterGrid;
+ const baseKey=_terrainWaterKey(ctx);
+ const portSig=(ports||[]).map(p=>(p?.spots||[]).map(sp=>`${sp.x.toFixed(2)},${sp.z.toFixed(2)}`).join(";")).join("|");
+ const fullKey=baseKey?[...baseKey,portSig]:null;
+ if(ctx._navWaterGrid?.certified&&_sameKey(ctx._navWaterGrid.key,fullKey)){
+  _bumpStat(ctx,"waterGridHits");
+  return ctx._navWaterGrid;
+ }
+ _bumpStat(ctx,"waterGridBuilds");
+ const u=cfg.width,h=cfg.height,g=u*h;
+ const ox=cfg.originX,oz=cfg.originZ;
+ const d=new Float32Array(g),prev=new Int32Array(g),dist=new Float64Array(g).fill(1/0);
+ const toVec=idx=>new ctx.THREE.Vector3(idx%u+ox,0,Math.floor(idx/u)+oz);
+ const lim=ctx.state.waterLevelPct/100-cfg.gridDepthMargin;
+ const pList=ports||[];
+ for(let i=u;i<g-u;i++){
+  const col=i%u,x=col+ox,z=Math.floor(i/u)+oz;
+  if(col===0||col===u-1||(z<0&&x>115)||(x<0&&z>-105)||ctx.sampleRepairedTerrain(x,z)>=lim)continue;
+  if(pList.some(pt=>pt.spots?.some(sp=>Math.abs(z-sp.z)<cfg.spotExclZ&&Math.abs(x-sp.x)<cfg.spotExclX)))continue;
+  d[i]=cfg.maxDistCap;
+ }
+ for(const step of[1,-1]){
+  for(let i=step>0?u:g-u-1;i>=u&&i<g-u;i+=step){
+   if(d[i])d[i]=Math.min(d[i],d[i-step]+1,d[i-step*u]+1,d[i-step*u-step]+1.414,d[i-step*u+step]+1.414);
+  }
+ }
+ let startIdx=0;
+ for(let i=cfg.startRow*u;i<(cfg.startRow+1)*u;i++){
+  if(d[i]>d[startIdx])startIdx=i;
+ }
+ if(!startIdx){
+  ctx._navWaterGrid={certified:!1,key:fullKey,cargoPath:null,cargoStart:.5,reason:"NO_START_WATER_CELL",bounds:[ox,ox+u-1,oz,oz+h-1],width:u,height:h};
+  return ctx._navWaterGrid;
+ }
+ const heap=[],push=(idx,cost)=>{
+  let k=heap.length;
+  for(;k;){const p=k-1>>1;if(heap[p][0]<=cost)break;heap[k]=heap[p];k=p}
+  heap[k]=[cost,idx];
+ };
+ const dirs=[1,-1,u,-u,u-1,u+1,-u-1,1-u];
+ dist[startIdx]=0;push(startIdx,0);
+ let cargoPath=null,cargoStart=.5;
+ while(heap.length){
+  const[cost,cur]=heap[0],last=heap.pop();
+  if(heap.length){
+   let k=0;
+   for(;2*k+1<heap.length;){
+    let c=2*k+1;
+    if(c+1<heap.length&&heap[c+1][0]<heap[c][0])c++;
+    if(heap[c][0]>=last[0])break;
+    heap[k]=heap[c];k=c;
+   }
+   heap[k]=last;
+  }
+  if(cost!==dist[cur])continue;
+  if(cur%u===cfg.targetCol){
+   const raw=[];
+   for(let i=cur;i;i=prev[i])raw.push(toVec(i));
+   const smooth=raw.filter((_,idx)=>idx%3===0||idx===raw.length-1).map((pt,idx)=>{
+    const ri=Math.min(3*idx,raw.length-1);
+    return raw[Math.max(0,ri-2)].clone().add(pt).add(raw[Math.min(raw.length-1,ri+2)]).multiplyScalar(1/3);
+   });
+   cargoPath=new ctx.THREE.CatmullRomCurve3(smooth);
+   cargoPath.arcLengthDivisions=cfg.arcLengthDivisions;
+   let bestZ=1/0;
+   for(let i=0;i<=500;i++){
+    const pt=cargoPath.getPointAt(i/500);
+    const dz=Math.abs(pt.z-cfg.startRefZ);
+    if(dz<bestZ){bestZ=dz;cargoStart=i/500}
+   }
+   break;
+  }
+  for(let o=0;o<8;o++){
+   const nb=cur+dirs[o],r=d[nb];
+   if(r<cfg.minPassDist)continue;
+   const nc=cost+(o<4?1:1.414)*(1+30/(r*r));
+   if(nc<dist[nb]){dist[nb]=nc;prev[nb]=cur;push(nb,nc)}
+  }
+ }
+ ctx._navWaterGrid={
+  certified:!!cargoPath,
+  key:fullKey,
+  cargoPath,
+  cargoStart,
+  width:u,
+  height:h,
+  cellCount:g,
+  bounds:[ox,ox+u-1,oz,oz+h-1],
+  reason:cargoPath?null:"NO_CARGO_PATH_FOUND"
+ };
+ return ctx._navWaterGrid;
+}
+
+/* 3. วัดร่องน้ำหลบหลีกเรือบรรทุกสินค้า 176 ช่วง (177 จุดต่อเลน x 2 เลน) ส่วนกลาง (ย้ายจาก objects/เรือบรรทุกสินค้า.js) */
+export function ensureCargoCorridor(ctx,laneFrame){
+ if(!ctx||!ctx.cargoLanes||ctx.cargoLanes.length<2||!ctx._navCorridorMeta?.certified||!isNavCacheValid(ctx)||"function"!=typeof laneFrame){
+  if(ctx)ctx._navCorridorData=null;
+  return!1;
+ }
+ const key=ctx._navCacheKey,lane0=ctx.cargoLanes[0];
+ if(ctx._navCorridorData?.ready&&_sameKey(ctx._navCorridorData.key,key)&&ctx._navCorridorData.laneRef===lane0){
+  _bumpStat(ctx,"corridorHits");
+  return!0;
+ }
+ _bumpStat(ctx,"corridorBuilds");
+ const N=NAV_POLICY.corridor.subdivisions;
+ const cands=NAV_POLICY.corridor.offsetCandidates;
+ const maxR=[new Float32Array(N+1),new Float32Array(N+1)];
+ const baseOk=[new Uint8Array(N+1),new Uint8Array(N+1)];
+ const rl=ctx.runLength;
+ const p0=new ctx.THREE.Vector3,f0=new ctx.THREE.Vector3;
+ for(let li=0;li<2;li++){
+  const path=ctx.cargoLanes[li],dir=0===li?1:-1,arr=maxR[li],bOk=baseOk[li];
+  for(let k=0;k<=N;k++){
+   const sVal=-rl+2*rl*(k/N);
+   laneFrame(path,sVal,dir,p0,f0);
+   const rx=-f0.z,rz=f0.x;
+   let best=-1;
+   const ok0=hullSafe(ctx,p0.x,p0.z,f0.x,f0.z,"cargo",NAV_POLICY.bankMargin);
+   bOk[k]=ok0?1:0;
+   if(ok0){
+    best=0;
+    for(const cand of cands){
+     if(hullSafe(ctx,p0.x+rx*cand,p0.z+rz*cand,f0.x,f0.z,"cargo",NAV_POLICY.bankMargin))best=cand;
+     else break;
+    }
+   }
+   arr[k]=best;
+  }
+ }
+ ctx._navCorridorData={ready:!0,n:N,maxR,baseOk,key,laneRef:lane0};
+ return!0;
+}
+
+export function isCargoCorridorReady(ctx){
+ return!!(ctx?._navCorridorData?.ready&&isNavCacheValid(ctx)&&ctx._navCorridorMeta?.certified&&ctx._navCorridorData.laneRef===ctx.cargoLanes?.[0]);
+}
+
+export function getCargoCorridorData(ctx){
+ return isCargoCorridorReady(ctx)?ctx._navCorridorData:null;
+}
+
+export function isCargoCorridorBroadSafe(ctx,dir,sStart,sEnd,reqOff){
+ const cd=getCargoCorridorData(ctx);
+ if(!cd||!Number.isFinite(sStart)||!Number.isFinite(sEnd)||!Number.isFinite(reqOff))return!1;
+ const li=dir>0?0:1,arr=cd.maxR[li],bOk=cd.baseOk[li],N=cd.n,rl=ctx.runLength;
+ const k0=Math.max(0,Math.min(N,Math.floor((Math.min(sStart,sEnd)+rl)/(2*rl)*N)));
+ const k1=Math.max(0,Math.min(N,Math.ceil((Math.max(sStart,sEnd)+rl)/(2*rl)*N)));
+ for(let k=k0;k<=k1;k++)if(!bOk[k]||arr[k]<reqOff)return!1;
+ return!0;
+}
+
+/* 4. สร้างมาสก์พื้นที่น้ำ 256x256 สำหรับแสดงผลแสงสะท้อนผิวน้ำ (รวมการวัดไว้ที่ Core คง GPU Texture ไว้ในออฟเจ็กต์) */
+export function ensureWaterWetMask(ctx){
+ if(!ctx||!ctx.state||"function"!=typeof ctx.sampleRepairedTerrain)return{ready:!1,data:null,size:NAV_POLICY.wetMask.size,bounds:NAV_POLICY.wetMask.bounds,generation:0};
+ const key=_terrainWaterKey(ctx);
+ if(ctx._navWetMask?.ready&&_sameKey(ctx._navWetMask.key,key)){
+  _bumpStat(ctx,"wetMaskHits");
+  return ctx._navWetMask;
+ }
+ _bumpStat(ctx,"wetMaskBuilds");
+ const cfg=NAV_POLICY.wetMask,N=cfg.size,[x0,x1,z0,z1]=cfg.bounds;
+ const buf=ctx._navWetMask?.data&&ctx._navWetMask.data.length===N*N*4?ctx._navWetMask.data:new Uint8Array(N*N*4);
+ const wn=ctx.state.waterLevelPct/100,dx=(x1-x0)/(N-1),dz=(z1-z0)/(N-1);
+ for(let iz=0;iz<N;iz++){
+  const wz=z0+iz*dz;
+  for(let ix=0;ix<N;ix++){
+   const wx=x0+ix*dx,d=wn-ctx.sampleRepairedTerrain(wx,wz);
+   const w=Math.max(0,Math.min(1,(d-cfg.depthOffset)/cfg.depthSpan));
+   const v=Math.round(w*w*(3-2*w)*255),idx=(iz*N+ix)*4;
+   buf[idx]=buf[idx+1]=buf[idx+2]=v;buf[idx+3]=255;
+  }
+ }
+ const gen=(ctx._navWetMaskGen||0)+1;
+ ctx._navWetMaskGen=gen;
+ ctx._navWetMask={ready:!0,key,data:buf,size:N,bounds:cfg.bounds,generation:gen};
+ return ctx._navWetMask;
+}
+
+/* 5. คืนค่าตารางจุดตัวอย่าง 701 จุดต่อเลนที่ Core รับรองแล้ว (เรือข้ามฟากใช้ตรงนี้แทน getSpacedPoints(700) ซ้ำ) */
+export function getCertifiedCargoLaneSamples(ctx){
+ if(!ctx||!ctx.cargoLanes||ctx.cargoLanes.length<2||!ctx._navCorridorMeta?.certified||!isNavCacheValid(ctx))return[];
+ const reqN=NAV_POLICY.laneSamples.subdivisions;
+ const out=[];
+ for(let i=0;i<2;i++){
+  const s=ctx.cargoLanes[i]?.samples;
+  if(!s||s.n!==reqN||!s.pts||s.pts.length!==reqN+1)return[];
+  out.push(s);
+ }
+ return out;
 }
