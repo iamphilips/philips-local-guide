@@ -1,5 +1,12 @@
 import{BALL_PIT_MOTION,applyBallPitMotion}from"./ระบบแอนิเมชั่น.js";
 import{LIGHTING_MARKET as _LM}from"./ระบบแสง.js";
+import{HUMAN_BODY_ENVELOPE}from"./ระบบผู้คน.js";
+/* การแบ่งช่วงตลาดส่วนกลาง 3 โซน (Single Source of Truth สำหรับการประเมินจุดวางบ้านลมริมถนน) */
+export const MARKET_ZONE_SEGMENTS=Object.freeze([
+ {id:"head",uMin:.05,uMax:.35},
+ {id:"middle",uMin:.35,uMax:.65},
+ {id:"tail",uMin:.65,uMax:.95}
+]);
 /* อ่านเฉพาะสามเหลี่ยมในบริเวณตลาด ไม่เขียนทับเมชถนน ตลิ่ง หรือท่า */
 export function marketSurface(THREE,road,land,ports,line,start,end,water,piers,inland=false){
  if(!road||!land||(!inland&&!ports?.length)||!line.length)return null;
@@ -243,7 +250,7 @@ const latLngToXZ=typeof p.latLngToXZ==="function"?p.latLngToXZ:null;
 /* ตัวแปรผังตลาดร่วมและตัวจับคู่ธีมบ้านลมประจำเซสชัน */
 const rwScale=Number.isFinite(p.roadWidthScale)?p.roadWidthScale:1.1,blocked=e=>({status:"BLOCKED",reason:e,root:null}),baseSeed=getSessionSeed(p.testSeed),marketSalt=marketId.split("").reduce((e,t)=>(e<<5)-e+t.charCodeAt(0)|0,0)>>>0,seed=(baseSeed^marketSalt)>>>0,rngLayout=makeRng(seed,0x13579bdf),rngMerch=makeRng(seed,0x2468ace1),rngColor=makeRng(seed,0x9e3779b9),rngBehav=makeRng(seed,0x7f4a7c15),rngGroup=makeRng(seed,0x053b28a1),pick=(e,t)=>t[Math.floor(e()*t.length)%t.length];
 const sessionTheme=BALL_PIT_THEMES.includes(p.testBallPitTheme)?p.testBallPitTheme:getSessionBallPitTheme(marketId,baseSeed);
-let totalLen=0,edgeOff=.62*rwScale,depth=1,stretch=1,groundY=null,sampleRoadS=null,tangentRoadS=null,sampleAt=null,tangentAt=null,gap=null,gaps=[],occupied=[],candidates=[],selectedStalls=[],ballPit=null,playgroundOmittedReason=null,bpDisplacedSlots=0,bpEndAudit=null,metersPerUnit=34.85,minSpanM=0,slotBudget=0,normalTarget=0,totalUsableSlots=0,areaWalkGraph=null,fitsFootprint=null,makeStallBox=null;
+let totalLen=0,edgeOff=.62*rwScale,depth=1,stretch=1,groundY=null,sampleRoadS=null,tangentRoadS=null,sampleAt=null,tangentAt=null,gap=null,gaps=[],occupied=[],candidates=[],selectedStalls=[],ballPit=null,playgroundOmittedReason=null,bpDisplacedSlots=0,bpEndAudit=null,sixZoneAudit=null,crossingClip=null,metersPerUnit=34.85,minSpanM=0,slotBudget=0,normalTarget=0,totalUsableSlots=0,areaWalkGraph=null,fitsFootprint=null,makeStallBox=null;
 const BP_SCALE=1.9,BP_SIZE=.86*BP_SCALE,BP_RADIUS=.072*BP_SCALE,BP_HALF=.5*BP_SIZE,BP_OUTER=BP_HALF+.03,xform=(e,t,r,n,o,a,s,i)=>[e+a*n+i*o*stretch,t+s,r-a*o+i*n*stretch];
 const [minShops,maxShops]=cfg.stallRange||[30,50];
 slotBudget=Number.isFinite(p.testSlotBudget)?Math.max(minShops,Math.min(maxShops,Math.round(p.testSlotBudget))):minShops+Math.floor(rngLayout()*(maxShops-minShops+1));
@@ -601,6 +608,30 @@ tangentFullAtS(sStartFull+roadDir*sLocal,out);
 if(roadDir<0)out.negate();
 return out;
 };
+/* ตัดท้ายตลาดก่อนขอบสี่แยกตามแนวถนนจริงโดยไม่ล้ำข้ามแยก */
+let preCrossAt=NaN,preCrossHalf=rwScale*.65;
+if(inland&&cfg.stopBeforeCross&&cfg.crossStreet){
+ const crossing=p.marketLine?.(cfg.crossStreet);
+ const projFull=q=>{
+  let err=Infinity,sVal=0;
+  for(let i=1;i<fullPts.length;i++){
+   const a=fullPts[i-1],b=fullPts[i],x=b.x-a.x,z=b.z-a.z;
+   const u=Math.min(1,Math.max(0,((q.x-a.x)*x+(q.z-a.z)*z)/(x*x+z*z||1)));
+   const e=(q.x-a.x-u*x)**2+(q.z-a.z-u*z)**2;
+   if(e<err){err=e;sVal=roadDir*(fullCum[i-1]+u*(fullCum[i]-fullCum[i-1])-sStartFull)}
+  }
+  return sVal;
+ };
+ let at=0,best=Infinity;
+ for(const q of crossing||[]){
+  const sVal=projFull(q),pt=sampleRoadS(sVal),d=Math.hypot(pt.x-q.x,pt.z-q.z);
+  if(d<best){best=d;at=sVal}
+ }
+ if(!crossing?.length||best>.1||at-preCrossHalf<1.5)return blocked("BLOCKED_STREET_CROSSING");
+ preCrossAt=at;
+ totalLen=Math.min(totalLen,at-preCrossHalf);
+ crossingClip={crossStreet:cfg.crossStreet,centerS:+at.toFixed(4),centerM:+(at*metersPerUnit).toFixed(2),edgeS:+(at-preCrossHalf).toFixed(4),edgeM:+((at-preCrossHalf)*metersPerUnit).toFixed(2),clippedTotalLenM:+(totalLen*metersPerUnit).toFixed(2)};
+}
 sampleAt=(u,out=new THREE.Vector3)=>sampleRoadS(Math.max(0,Math.min(1,u))*totalLen,out);
 tangentAt=(u,out=new THREE.Vector3)=>tangentRoadS(Math.max(0,Math.min(1,u))*totalLen,out);
 
@@ -650,18 +681,26 @@ const project=q=>{
 };
 let bank=1;
 if(inland){
- // เว้นแยกถนนทัพม่านทั้งสามแถว ตรวจจากจุดร่วมของเส้นถนนเดิม
- const crossing=p.marketLine?.(cfg.crossStreet);
- let at=0,best=Infinity;
- for(const q of crossing||[]){
-  const s=project(q),pt=sampleRoadS(s),d=Math.hypot(pt.x-q.x,pt.z-q.z);
-  if(d<best){best=d;at=s}
+ if(cfg.stopBeforeCross&&Number.isFinite(preCrossAt)){
+  /* บันทึกเขตห้ามล้ำสี่แยกทัพม่านไว้ตรวจซ้ำกับแผงและบ้านลม */
+  const pt=sampleRoadS(preCrossAt),tg=tangentRoadS(preCrossAt);
+  const opening={x:pt.x,z:pt.z,hw:edgeOff+.45,hl:preCrossHalf,rx:tg.z,rz:-tg.x,tx:tg.x,tz:tg.z};
+  gaps.push({lo:preCrossAt-opening.hl,hi:preCrossAt+opening.hl,width:2*opening.hl,opening});
+  for(const c of candidates)if(!obbSeparated(c,opening,.02))c.reserved=true;
+ }else{
+  // เว้นแยกถนนทัพม่านทั้งสามแถว ตรวจจากจุดร่วมของเส้นถนนเดิม
+  const crossing=p.marketLine?.(cfg.crossStreet);
+  let at=0,best=Infinity;
+  for(const q of crossing||[]){
+   const s=project(q),pt=sampleRoadS(s),d=Math.hypot(pt.x-q.x,pt.z-q.z);
+   if(d<best){best=d;at=s}
+  }
+  if(best>.1||at<=pitch||at>=totalLen-pitch)return blocked("BLOCKED_STREET_CROSSING");
+  const pt=sampleRoadS(at),tg=tangentRoadS(at);
+  const opening={x:pt.x,z:pt.z,hw:edgeOff+.45,hl:rwScale*.65,rx:tg.z,rz:-tg.x,tx:tg.x,tz:tg.z};
+  gaps.push({lo:at-opening.hl,hi:at+opening.hl,width:2*opening.hl,opening});
+  for(const c of candidates)if(!obbSeparated(c,opening,.02))c.reserved=true;
  }
- if(best>.1||at<=pitch||at>=totalLen-pitch)return blocked("BLOCKED_STREET_CROSSING");
- const pt=sampleRoadS(at),tg=tangentRoadS(at);
- const opening={x:pt.x,z:pt.z,hw:edgeOff+.45,hl:rwScale*.65,rx:tg.z,rz:-tg.x,tx:tg.x,tz:tg.z};
- gaps.push({lo:at-opening.hl,hi:at+opening.hl,width:2*opening.hl,opening});
- for(const c of candidates)if(!obbSeparated(c,opening,.02))c.reserved=true;
 }else{
 const {points,center,cs:portC,sn:portS}=surface.mouth;
 const cuts=points.map(project),lo=Math.min(...cuts),hi=Math.max(...cuts),mid=(lo+hi)/2;
@@ -731,7 +770,149 @@ return{x:wp[0],z:wp[2],hw:b.hw,hl:b.hl,physHw:b.physHw,physHl:b.physHl,rx:st.rx,
 const corridorHalf=edgeOff+.23;
 const bpRequired=!!cfg.ballPitRequired;
 const wantBallPit=typeof p.testBallPit==="boolean"?p.testBallPit:(bpRequired||(cfg.ballPitMax>0&&rngLayout()<(cfg.ballPitProb||0)));
-if(wantBallPit){
+if(wantBallPit&&cfg.ballPitPlacementMode==="roadside_six_zone"){
+/* ประเมินจุดวางบ้านลมริมถนนทั้ง 6 โซน-ฝั่ง (head/middle/tail x ซ้าย/ขวา) จากข้อมูล Core จริง */
+const bpTheme=sessionTheme;
+const pedBodyW=2*HUMAN_BODY_ENVELOPE.standing.hx*HUMAN_BODY_ENVELOPE.marketMaxScale;
+const minOpposingPassW=2*pedBodyW+HUMAN_BODY_ENVELOPE.hardMargin+2*HUMAN_BODY_ENVELOPE.softMargin;
+const mainLaneOuter=.333+HUMAN_BODY_ENVELOPE.standing.hx*HUMAN_BODY_ENVELOPE.marketMaxScale+HUMAN_BODY_ENVELOPE.hardMargin;
+const sceneTrees=[];
+if(p.scene){
+ p.scene.updateMatrixWorld?.(!0);
+ const m4=new THREE.Matrix4,vp=new THREE.Vector3,vq=new THREE.Quaternion,vs=new THREE.Vector3;
+ const minX=Math.min(pStart.x,pEnd.x)-5,maxX=Math.max(pStart.x,pEnd.x)+5,minZ=Math.min(pStart.z,pEnd.z)-5,maxZ=Math.max(pStart.z,pEnd.z)+5;
+ p.scene.traverse?.(obj=>{
+  if(obj.isInstancedMesh&&obj.geometry?.type==="CylinderGeometry"&&obj.count>100){
+   obj.geometry.computeBoundingBox?.();
+   const bb=obj.geometry.boundingBox;
+   const baseRad=bb?Math.max(Math.abs(bb.max.x),Math.abs(bb.min.x),Math.abs(bb.max.z),Math.abs(bb.min.z)):1;
+   for(let i=0;i<obj.count;i++){
+    obj.getMatrixAt(i,m4);m4.premultiply(obj.matrixWorld);m4.decompose(vp,vq,vs);
+    if(vp.x<minX||vp.x>maxX||vp.z<minZ||vp.z>maxZ)continue;
+    const rad=Math.max(vs.x,vs.z)*baseRad;
+    if(rad>=.075)sceneTrees.push({x:vp.x,z:vp.z,r:rad});
+   }
+  }
+ });
+}
+const boxClearTrees=(b,pad=.25)=>{
+ for(const tr of sceneTrees){
+  const dx=tr.x-b.x,dz=tr.z-b.z;
+  const lx=Math.max(0,Math.abs(dx*b.rx+dz*b.rz)-b.hw);
+  const lz=Math.max(0,Math.abs(dx*b.tx+dz*b.tz)-b.hl);
+  if(Math.hypot(lx,lz)<tr.r+pad)return!1;
+ }
+ return!0;
+};
+const feasible=[];
+sixZoneAudit=[];
+const evalCell=(zone,side)=>{
+ const rowName=side<0?"left":"right";
+ const rowSlots=candidates.filter(c=>c.row===rowName&&!c.reserved).sort((a,b)=>a.idx-b.idx);
+ const zMid=(zone.uMin+zone.uMax)*.5;
+ const pairs=[];
+ for(let i=0;i+1<rowSlots.length;i++){
+  const a0=rowSlots[i],a1=rowSlots[i+1];
+  if(a1.idx!==a0.idx+1)continue;
+  const uMid=(a0.u+a1.u)*.5;
+  if(uMid<zone.uMin||uMid>zone.uMax)continue;
+  pairs.push([a0,a1,Math.abs(uMid-zMid)]);
+ }
+ pairs.sort((a,b)=>a[2]-b[2]);
+ let bestRej="no_adjacent_slots";
+ for(const [sA,sB] of pairs){
+  const openingSpan=Math.abs(sB.s-sA.s)+sA.hl+sB.hl;
+  if(openingSpan<minOpposingPassW){bestRej="opening_narrower_than_opposing_envelope";continue;}
+  const sMid=(sA.s+sB.s)*.5,uMid=sMid/totalLen;
+  const pt=sampleRoadS(sMid,new THREE.Vector3),tg=tangentRoadS(sMid,new THREE.Vector3);
+  const roadYaw=Math.atan2(tg.x,tg.z);
+  /* หันทางเข้า (+bpRx,+bpRz) เข้าหาแกนกลางถนนผ่านช่องเปิดที่สงวนไว้ */
+  const bpYaw=side>0?roadYaw+Math.PI:roadYaw;
+  const bpCs=Math.cos(bpYaw),bpSn=Math.sin(bpYaw);
+  const bpRx=bpCs,bpRz=-bpSn,bpTx=bpSn,bpTz=bpCs;
+  const toRoadDot=bpRx*(-side*tg.z)+bpRz*(side*tg.x);
+  if(toRoadDot<.999){bestRej="entrance_not_facing_road";continue;}
+  let chosenLat=NaN,chosenTop=-Infinity,chosenLand=0;
+  for(const extraOut of [0,.06,.12,.18]){
+   const lat=side*(edgeOff+.25+BP_OUTER+extraOut);
+   const bx=pt.x+tg.z*lat,bz=pt.z-tg.x*lat;
+   let ok=true,streetCnt=0,landCnt=0,top=-Infinity;
+   for(let gi=-6;gi<=6&&ok;gi++)for(let gj=-6;gj<=6&&ok;gj++){
+    const gx=bx+BP_OUTER*(gi*bpRx+gj*bpTx)/6,gz=bz+BP_OUTER*(gi*bpRz+gj*bpTz)/6;
+    const h=groundY(gx,gz);
+    if(!Number.isFinite(h)||(Number.isFinite(surface.water)&&h<=surface.water+.05)){ok=false;break;}
+    if(Number.isFinite(groundY(gx,gz,true))){streetCnt++;ok=false;break;}
+    landCnt++;top=Math.max(top,h);
+   }
+   if(!ok||streetCnt>0){bestRej=streetCnt>0?"overlaps_road":"invalid_terrain_or_water";continue;}
+   const candBox={x:bx,z:bz,hw:BP_OUTER,hl:BP_OUTER,physHw:BP_OUTER,physHl:BP_OUTER,rx:bpRx,rz:bpRz,tx:bpTx,tz:bpTz,u:uMid,s:sMid,lat,tag:"ball_pit"};
+   if(!boxClearTrees(candBox,.25)){bestRej="blocked_by_tree";continue;}
+   if(!fitsFootprint(candBox,.015)){bestRej="blocked_by_gap_or_obstacle";continue;}
+   chosenLat=lat;chosenTop=top;chosenLand=landCnt;break;
+  }
+  if(!Number.isFinite(chosenLat))continue;
+  const bx=pt.x+tg.z*chosenLat,bz=pt.z-tg.x*chosenLat;
+  const bpBox={x:bx,z:bz,hw:BP_OUTER,hl:BP_OUTER,physHw:BP_OUTER,physHl:BP_OUTER,rx:bpRx,rz:bpRz,tx:bpTx,tz:bpTz,u:uMid,s:sMid,lat:chosenLat,tag:"ball_pit"};
+  /* พื้นที่ทางเข้าและรอคิวอยู่ภายใน 2 ช่องร้านค้าที่สงวนไว้ ไม่ล้ำทางเดินหลัก 2 ช่อง */
+  const latEntry=side*edgeOff;
+  const entryHw=.20,entryHl=Math.min(.42,openingSpan*.45);
+  if(Math.abs(latEntry)-entryHw<=mainLaneOuter){bestRej="queue_intrudes_main_channel";continue;}
+  const ex=pt.x+tg.z*latEntry,ez=pt.z-tg.x*latEntry;
+  const entryBox={x:ex,z:ez,hw:entryHw,hl:entryHl,physHw:entryHw,physHl:entryHl,rx:bpRx,rz:bpRz,tx:bpTx,tz:bpTz,u:uMid,s:sMid,lat:latEntry,tag:"bp_entry"};
+  if(!fitsFootprint(entryBox,.015)){bestRej="entry_blocked";continue;}
+  /* ตรวจจำนวนร้านค้าคงเหลือชั่วคราวหลังสงวน 2 ช่องติดกัน */
+  let usable=0;
+  for(const c of candidates){
+   if(c.reserved||c===sA||c===sB)continue;
+   if(!obbSeparated(c,bpBox,.02)||!obbSeparated(c,entryBox,.015))continue;
+   usable++;
+  }
+  if(usable<minShops){bestRej="insufficient_stalls_after_reservation";continue;}
+  const by=Math.max(chosenTop,surface.supportPeak?surface.supportPeak(bx,bz,bpCs,bpSn,BP_OUTER):chosenTop);
+  const qLat=side*(edgeOff+.04);
+  const queueSlots=[-.18,.18].map(ds=>{
+   const qs=sMid+ds,qp=sampleRoadS(qs,new THREE.Vector3),qt=tangentRoadS(qs,new THREE.Vector3);
+   return{s:qs,lat:qLat,x:qp.x+qt.z*qLat,z:qp.z-qt.x*qLat};
+  });
+  return{ok:!0,zone:zone.id,side,slotA:sA,slotB:sB,openingSpan:+openingSpan.toFixed(4),usable,site:{
+   end:zone.id,zone:zone.id,u:uMid,s:sMid,side,lat:chosenLat,x:bx,y:by,z:bz,yaw:bpYaw,rx:bpRx,rz:bpRz,tx:bpTx,tz:bpTz,
+   size:BP_SIZE,radius:BP_RADIUS,scale:BP_SCALE,landCount:chosenLand,streetCount:0,theme:bpTheme,
+   slotsConsumed:2,reservedSlots:[sA.id,sB.id],reservedIdx:[sA.idx,sB.idx],
+   accessOpening:{s:sMid,u:uMid,side,lat:latEntry,x:ex,z:ez,width:+openingSpan.toFixed(4),minOpposingPassW:+minOpposingPassW.toFixed(4),entranceDot:+toRoadDot.toFixed(4),queueSlots},
+   box:bpBox,entryBox
+  }};
+ }
+ return{ok:!1,zone:zone.id,side,reason:bestRej};
+};
+for(const zone of MARKET_ZONE_SEGMENTS){
+ for(const side of [-1,1]){
+  const ev=evalCell(zone,side);
+  sixZoneAudit.push({zone:zone.id,side:side<0?"left":"right",ok:ev.ok,reason:ev.ok?"feasible":ev.reason,openingSpan:ev.openingSpan??null,usable:ev.usable??null});
+  if(ev.ok)feasible.push(ev);
+ }
+}
+if(feasible.length){
+ let pick=null;
+ if(p.testBallPitZone&&Number.isFinite(p.testBallPitSide)){
+  pick=feasible.find(c=>c.zone===p.testBallPitZone&&c.side===p.testBallPitSide)||null;
+ }else{
+  pick=feasible[Math.floor(rngLayout()*feasible.length)];
+ }
+ if(pick){
+  ballPit=pick.site;
+  /* สงวนช่องร้านค้า 2 ช่องติดกันก่อนจัดสรรร้านค้าและกิจกรรมทั้งหมด */
+  pick.slotA.reserved=!0;pick.slotA.used=!0;
+  pick.slotB.reserved=!0;pick.slotB.used=!0;
+  bpDisplacedSlots=2;
+  ballPit.displacedSlots=2;
+  occupied.push(ballPit.box,ballPit.entryBox);
+ }else{
+  playgroundOmittedReason="requested_zone_infeasible";
+ }
+}else{
+ playgroundOmittedReason="no_feasible_six_zone_site";
+}
+}else if(wantBallPit){
 const bpTheme=sessionTheme;
 if(!Number.isFinite(surface.water)){
 playgroundOmittedReason="corridor_too_narrow_for_1.9x";
@@ -2434,6 +2615,13 @@ metersPerUnit:+metersPerUnit.toFixed(4),
 merchantSpanU:+merchantSpanU.toFixed(4),
 merchantSpanM,
 bpEndAudit,
+sixZoneAudit,
+crossingClip,
+zoneSegments:cfg.ballPitPlacementMode==="roadside_six_zone"?MARKET_ZONE_SEGMENTS:null,
+reservedAccessSlots:ballPit?.reservedSlots||null,
+ballPitZone:ballPit?.zone||null,
+ballPitSide:ballPit?.side??null,
+ballPitAccess:ballPit?.accessOpening||null,
 headLastS:+headLastS.toFixed(4),
 tailLastS:+tailLastS.toFixed(4),
 startXZ:[+sampleAt(0).x.toFixed(3),+sampleAt(0).z.toFixed(3)],

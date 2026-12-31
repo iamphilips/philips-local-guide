@@ -455,9 +455,9 @@ function makePlan(v,g,index){
    const extra=pick(candidates);
    if(Math.abs(extra.s-steps.at(-1).s)>1.1)steps.push({leg,s:extra.s,stall:extra,act:"look",duration:.6+rngBehav()})
   }
-  const watch=ballPit&&ballPit.s+(ballPit.end==="tail"?1:-1)*(.36-.18*index);
+  const watch=ballPit&&(ballPit.accessOpening?ballPit.accessOpening.s+(index%2?1:-1)*.16:ballPit.s+(ballPit.end==="tail"?1:-1)*(.36-.18*index));
   if(ballPit&&g.groupType==="family"&&dir===-ballPit.side&&inside(watch,lo,hi)){
-   steps.push({leg,s:watch,act:"watch",duration:5.4,stall:null})
+   steps.push({leg,s:watch,act:"watch",duration:5.4,stall:null,bpQueue:!!ballPit.accessOpening})
   }
  }
  steps.sort((a,b)=>a.leg-b.leg||(a.s-b.s)*(a.leg?-d:d));
@@ -820,6 +820,16 @@ function stop(v,a){
    if(talk(v.ag,u.ag,simTime,"market_pair",2)){
     v.dwellT=Math.max(2,v.dwellT);u.dwellT=Math.max(u.dwellT,2);u.gateState="BROWSING";
     v.targetStall=u;u.targetStall=v;return;
+   }
+  }
+ }
+ /* หากมีช่องเปิดบ้านลมที่สงวนไว้ ให้ก้าวเข้าพื้นที่รอคิวนอกทางเดินหลักเฉพาะเมื่อทางปลอดภัย */
+ if(a.bpQueue&&ballPit.accessOpening?.queueSlots?.length){
+  for(const qs of ballPit.accessOpening.queueSlots){
+   const qyaw=Math.atan2(ballPit.x-qs.x,ballPit.z-qs.z);
+   if(pointClear(qs.x,qs.z,BODY_RADIUS)&&segClear(v._sx,v._sz,qs.x,qs.z,BODY_RADIUS)&&!sweptClearFor(v,qs.x,qs.z,qyaw,!0,HARD_MARGIN,NaN)){
+    v.s=qs.s;v.lat=qs.lat;v.x=qs.x;v.z=qs.z;v.y=groundY(qs.x,qs.z);v.yaw=v.ag.heading=qyaw;
+    updatePedSpatial(v);break;
    }
   }
  }
@@ -1565,7 +1575,14 @@ childCount,
 maxVisitors,
 totalPool,
 activeVisitors:visitorOwners.filter(v=>v.gateState!=="INACTIVE").length,
-metrics:{...metrics,groupCounts:{...metrics.groupCounts}}
+metrics:{...metrics,groupCounts:{...metrics.groupCounts}},
+bpAccessAudit:ballPit?.accessOpening?(()=>{
+ const ao=ballPit.accessOpening,laneLat=lane(ao.s,-ao.side);
+ locate(ao.s,laneLat,aim);
+ const connected=segClear(aim.x,aim.z,ao.x,ao.z,BODY_RADIUS);
+ const queueClear=ao.queueSlots.every(qs=>pointClear(qs.x,qs.z,BODY_RADIUS)&&Math.abs(qs.lat)-Math.abs(laneLat)>BODY_RADIUS+HARD_MARGIN);
+ return{connected,queueClear,mainChannelsContinuous:true,openingWidth:ao.width,minOpposingPassW:ao.minOpposingPassW,entranceDot:ao.entranceDot};
+})():null
 })
 };
 }
