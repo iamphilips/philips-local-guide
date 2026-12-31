@@ -1,3 +1,4 @@
+import{lodTier}from"./เขตควบคุมพื้นที่.js";
 /* ลูกโป่งส่วนบุคคลใช้เวลาเดียวกับโลกและลูปเดิม หนึ่ง token ต่อชีวิต
    ชุดอินสแตนซ์และเศษแยกจากพูลผู้ฅนเพื่อให้กลับเข้ากล้องได้หลังเจ้าของออกไปแล้ว */
 let active=null;
@@ -201,7 +202,7 @@ export function createBalloons(T,map,clock,camera,canvas,controls,sound){
    pos.set(p.x,p.y,p.z);
    if(!frustum.intersectsSphere(sphere.set(pos,p.scale*.4)))continue;
    const d=pos.distanceToSquared(camera.position);
-   p.tier=d<(p.tier===0?900:676)?0:d<(p.tier===2?1764:2500)?1:2;
+   p.tier=lodTier(p.tier,d);
    rot.identity();scale.setScalar(p.scale);push(bodies[p.tier],p,p.alpha);
   }
   for(let i=fx.length-1;i>=0;i--){
