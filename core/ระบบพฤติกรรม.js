@@ -1,5 +1,5 @@
 import{CORE_POLICY,lodTier,stepHumanTime}from"./เขตควบคุมพื้นที่.js";
-import{holdBalloon,balloonHand}from"./ระบบลูกโป่ง.js";
+import{holdBalloon,balloonAtPose}from"./ระบบลูกโป่ง.js";
 import{getAppearance,stepPropOpacity}from"./ระบบเครื่องแต่งกาย.js";
 import{talk as e,talkGroup as tg,turn as t,leave as a,isConversing as ic}from"./ระบบภาษา.js";
 /*! ระบบพฤติกรรมผู้ฅนส่วนกลาง — อัตราตัดสินใจตาม CORE_POLICY, นิสัย 3 ระดับ (1/2/3), การหมุนตัวนุ่มนวล และงบฝูงชนส่วนกลาง */
@@ -116,8 +116,7 @@ export function think(e,a,n,i,l,inView=!0){
  if(e.look){
  stepPropOpacity(e.look,e,e.sit||0,e.marketSample||e.item,world.seconds*1000,world);
  if(e.balloon&&e.pos){
-  const ps=e.ps||e.owner?.ps||.42,yaw=e.heading||0;
-  balloonHand(e,e.pos.x-.124*ps*Math.cos(yaw),e.pos.y+.24*ps,e.pos.z+.124*ps*Math.sin(yaw),ps,e.look.opacity*(e.alpha??1))
+  balloonAtPose(e,e.pos,e.ps||e.owner?.ps||.42,e.look.opacity*(e.alpha??1))
  }
 }
 const _hz=inView?(rates[_t]||0):CORE_POLICY.rates.offscreen;if(events(e,i),e.tier=_t,e.inView=!!inView,_hz>0){e.remaining+=Math.max(0,a)*_hz;if(e.remaining>=1-1e-9){const c=Math.min(5,Math.floor(e.remaining+1e-9));e.remaining-=c;for(let o=c-1;o>=0;o--){e.ticks++;l&&l(e,i);const r=t(e,i);e.market&&(e.slot||e.client)?e.action=r>0?"talk":r<0?"listen":"idle":e.queue||e.slot||e.client||(e.action=e.busy?"work":r>0?"talk":r<0?"listen":e.item?2===e.item?"drink":"eat":"idle"),e.aim=_t>=2||e.busy?0:r>0?.65:r<0?.12:e.item?.98:0}}}else if(!inView){e.partner||e.conv||e.item||(e.aim=0)}inView&&_t<2&&(e.arm+=(e.aim-e.arm)*(1-Math.exp(-7*a)))

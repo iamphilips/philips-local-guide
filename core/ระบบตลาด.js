@@ -238,6 +238,37 @@ function assignMarketProducts(stalls,seed){
  }
 }
 
+/* ริมถนนจากคู่ vertex ของผิวที่วาดจริง เลือกด้านด้วยจุดอ้างอิงบนแผนที่ */
+export function marketCurb(p,name,sidePoint,offset=Infinity){
+ const mesh=p.marketSurface?.(name)?.road,attr=mesh?.geometry?.attributes?.position;
+ const line=p.marketLine?.(name);
+ if(!line?.length||!attr||attr.count!==2*line.length)return [];
+ const inset=HUMAN_BODY_ENVELOPE.walking.maxR*HUMAN_BODY_ENVELOPE.marketMaxScale+HUMAN_BODY_ENVELOPE.hardMargin+HUMAN_BODY_ENVELOPE.softMargin;
+ let best=Infinity,side=1;
+ for(let i=0;i<line.length;i++){
+  const q=line[i],dx=sidePoint.x-q.x,dz=sidePoint.z-q.z,d=dx*dx+dz*dz;
+  if(d<best){
+   best=d;
+   side=dx*(attr.getX(i*2)+mesh.position.x-q.x)+dz*(attr.getZ(i*2)+mesh.position.z-q.z)>=0?1:-1;
+  }
+ }
+ return line.map((q,i)=>{
+  const dx=attr.getX(i*2)+mesh.position.x-q.x,dz=attr.getZ(i*2)+mesh.position.z-q.z;
+  const width=Math.hypot(dx,dz);
+  const f=side*Math.max(0,Math.min(width-inset,offset))/(width||1);
+  return {x:q.x+dx*f,y:q.y+(attr.getY(i*2)+mesh.position.y-q.y)*f,z:q.z+dz*f};
+ });
+}
+export function closestCurb(line,node){
+ let shortest=Infinity,join=null;
+ for(let j=1;j<line.length;j++){
+  const l=line[j-1],r=line[j],dx=r.x-l.x,dz=r.z-l.z;
+  const t=Math.max(0,Math.min(1,((node.x-l.x)*dx+(node.z-l.z)*dz)/(dx*dx+dz*dz||1)));
+  const x=l.x+dx*t,z=l.z+dz*t,d=Math.hypot(node.x-x,node.z-z);
+  if(d<shortest){shortest=d;join={x,z,y:l.y+(r.y-l.y)*t,index:j-1+t}}
+ }
+ return join;
+}
 export function buildMarketCore(cfg,p={}){
 const THREE=p.THREE,parent=p.group||p.monumentGroup;
 if(!THREE||!parent||!cfg||!cfg.implement)return null;
@@ -528,20 +559,14 @@ if(!areaWalkGraph.connectedFromBoth||cleanNodes.length<8)return blocked("BLOCKED
 /* ทางเข้าออกคลองถมผูกกับเส้นกึ่งกลางถนนที่โหลดจริง ใช้จุดเปิดหน้าแถวเดิม
    จุดบนกราฟเป็นทางเดินเท่านั้น ไม่สร้างถนนหรือเปลี่ยนขอบแปลง */
 const access=p.marketLine?.(cfg.accessRoadName);
-const street=access?.length>1?access:p.marketLine?.("ถนนสาย 2");
+const street=marketCurb(p,access?.length>1?cfg.accessRoadName:"ถนนสาย 2",cleanNodes[idMap.get(openIdx[0])]||cleanNodes[0]);
 const roadGates=[];
 if(street?.length>1)for(const id of [openIdx[0],openIdx[2],openIdx[1],gLeft,gRight]){
  if(roadGates.length===2)break;
  const node=cleanNodes[idMap.get(id)];
  if(!node)continue;
- let shortest=Infinity,join=null;
- for(let j=1;j<street.length;j++){
-  const l=street[j-1],r=street[j],dx=r.x-l.x,dz=r.z-l.z;
-  const t=Math.max(0,Math.min(1,((node.x-l.x)*dx+(node.z-l.z)*dz)/(dx*dx+dz*dz||1)));
-  const x=l.x+dx*t,z=l.z+dz*t,d=Math.hypot(node.x-x,node.z-z);
-  if(d<shortest){shortest=d;join={x,z,y:l.y+(r.y-l.y)*t}}
- }
- if(!join||shortest>2||!ptWalkClear(join.x,join.z)||!segWalkClear(node.x,node.z,join.x,join.z))continue;
+ const join=closestCurb(street,node);
+ if(!join||Math.hypot(node.x-join.x,node.z-join.z)>2||!ptWalkClear(join.x,join.z)||!segWalkClear(node.x,node.z,join.x,join.z))continue;
  const k=cleanNodes.length;
  cleanNodes.push({...join,...toLocal(join.x,join.z),id:k,tag:roadGates.length?"gate_right":"gate_left",adj:[node.id],road:true});
  node.adj.push(k);roadGates.push(k);
@@ -642,7 +667,7 @@ const aisleTarget=Number.isFinite(cfg.aisleTargetU)?cfg.aisleTargetU:.41;
 const aisleClearU=+Math.max(aisleTarget,minSweptOpposingW).toFixed(4);
 const walkEnvR0=HUMAN_BODY_ENVELOPE.walking.maxR*HUMAN_BODY_ENVELOPE.marketMaxScale+HUMAN_BODY_ENVELOPE.hardMargin;
 const vendorStandR=HUMAN_BODY_ENVELOPE.standing.hx*HUMAN_BODY_ENVELOPE.marketMaxScale+HUMAN_BODY_ENVELOPE.hardMargin;
-const sRoadReturn=+(roadHalfW+maxChordDev+walkEnvR0+HUMAN_BODY_ENVELOPE.softMargin).toFixed(4);
+const sRoadReturn=+(roadHalfW-maxChordDev-walkEnvR0-HUMAN_BODY_ENVELOPE.softMargin).toFixed(4);
 /* S2: ขยับแถวแรกชิดขอบถนนพหลโยธินที่สุดโดยไม่ให้ฐานแผง สินค้า หรือแม่ค้าล้ำผิวถนน (ชายร่มเกยขอบถนนได้ตาม clearance จริง) */
 const sRow1=+(roadHalfW+maxChordDev+Math.max(stallEnvHw,.168+vendorStandR)).toFixed(4);
 const sRow1Front=sRow1+stallEnvHw;
@@ -690,9 +715,19 @@ const floorTopY=maxTerrainY+floorClearance;
 const skirtBottomY=minTerrainY-.28;
 const rampStartY=portalOutY+.008;
 /* F1: ตัวอ่านระดับพื้นเดินเฉพาะ hall จาก geometry พื้นอาคารและทางลาดจริง (floorTopY ในอาคาร, interpolated ramp บนทางลาด, rawTerrainY ภายนอก) */
+const rim=marketCurb(p,cfg.roadName,toW(bldgCenterA,sRow1));
+const roadLevels=(rim.length?rim:rawLine).slice(idxLo,idxHi+1).map(pt=>({a:(pt.x-originX)*etx+(pt.z-originZ)*etz,y:pt.y})).sort((a,b)=>a.a-b.a);
 const hallWalkY=(x,z)=>{
  const dx=x-originX,dz=z-originZ;
  const a=dx*etx+dz*etz,s=dx*esx+dz*esz;
+ if(s<sRow1&&s>=-roadHalfW&&a>=roadLevels[0].a&&a<=roadLevels[roadLevels.length-1].a){
+  for(let i=1;i<roadLevels.length;i++){
+   const l=roadLevels[i-1],r=roadLevels[i];
+   if(r.a<a)continue;
+   const y=l.y+(r.y-l.y)*(a-l.a)/(r.a-l.a||1);
+   return s<=roadHalfW?y:y+(rawTerrainY(x,z)-y)*(s-roadHalfW)/(sRow1-roadHalfW);
+  }
+ }
  const da=Math.abs(a-bldgCenterA);
  if(s>=sFrontStart&&s<=sMainStart&&da<=.5*frontWidth+.03)return floorTopY;
  if(s>=sMainStart&&s<=sMainBack&&da<=.5*mainWidth+.03)return floorTopY;
@@ -847,7 +882,7 @@ const nRoadC=addHN(aMid,sRoadReturn,"ROAD_SAFE_EDGE",{road:!0});
 const nRoadE=addHN(aTail,sRoadReturn,"ROAD_SAFE_EDGE",{road:!0});
 /* 2. FRONT_ROW_GAP */
 const nFrontGap=addHN(aMid,sRow1,"FRONT_ROW_GAP");
-linkHN(nRoadC,nFrontGap);
+linkHN(nRoadW,nRoadC);linkHN(nRoadC,nRoadE);linkHN(nRoadC,nFrontGap);
 /* 3. OUTDOOR_AISLE + corridor สำรองฝั่ง 1129 + U-turn หัว-ท้าย */
 const nUHead=addHN(aHead,sAisle,"uturn_head");
 const nUTail=addHN(aTail,sAisle,"uturn_tail");
@@ -879,7 +914,7 @@ const bfsH=src=>{const v=new Set([src]),q=[src];while(q.length){const u=q.shift(
 const reachH=bfsH(nRoadW);
 if(blockedEdgeCount>0||!reachH.has(nRoadE)||!reachH.has(nMainTurn)||reachH.size!==gNodes.length)return blocked("BLOCKED_HALL_GRAPH");
 areaWalkGraph={
- nodes:gNodes,gates:[nRoadW,nRoadC,nRoadE],buildingGates:[],
+ nodes:gNodes,gates:[nRoadW,nRoadE],buildingGates:[],
  frontPortalNode:nFrontPortal,mainPortalNode:nMainPortal,doorNode:nFrontPortal,
  frontInteriorNodes:[nFrontInt1,nFrontInt2],mainInteriorNodes:[nMainInt1,nMainInt2,nMainTurn],
  uturnNodes:[nUHead,nUTail],aisleNodes:nCorrMid!==null?[nAL1,nAL2,nAC,nAR1,nAR2,nCorrMid]:[nAL1,nAL2,nAC,nAR1,nAR2],roadReturnNodes:[nRoadW,nRoadC,nRoadE],corridor1129ExtU:eastCorridorExt,
@@ -892,7 +927,7 @@ const s5WinSpec=isSinsomboonHall?{count:4,widthU:.64,heightU:.26,bottomU:.36,top
  const roofRise=mainRidgeH-mainEaveH+.02,roofHalf=mainWidth*.5+.08;
  const ventOffset=mainWidth*.25;
  const ventSeat=mainRidgeH-roofRise*ventOffset/roofHalf;
- const s6TurbSpec=isSinsomboonHall?{count:6,baseBottomY:ventSeat-.05,baseRadiusU:.085,baseHeightU:.10,domeRadiusU:.12,domeDiameterU:.24,domeHeightU:.16,vaneCount:6,animated:!0,
+ const s6TurbSpec=isSinsomboonHall?{count:6,baseBottomY:ventSeat-.05,baseRadiusU:.085,baseHeightU:.10,domeRadiusU:.12,domeDiameterU:.24,domeHeightU:.16,vaneCount:12,animated:!0,
  placements:[-1,1].flatMap(side=>[.23,.5,.77].map(f=>({centerA:bldgCenterA+side*ventOffset,centerS:sMainStart+f*mainDepth})))}:null;
 hallSpec={
  toW,etx,etz,esx,esz,stallYaw,stCs,stSn,totalLen,pitch,slotsPerRow,doorStart,doorEnd,
@@ -2058,6 +2093,7 @@ pushLocal(unitBox,ox,oy,oz,cs,sn,yaw,0,H,.02-hd,W-.02,.018,.018,0x475359);
 pushLocal(unitBox,ox,oy,oz,cs,sn,yaw,hw-.02,H,0,.018,.018,D-.02,0x475359);
 pushLocal(unitBox,ox,oy,oz,cs,sn,yaw,.02-hw,H,0,.018,.018,D-.02,0x475359);
 pushLocal(unitBox,ox,oy,oz,cs,sn,yaw,0,H,0,W-.04,.014,.014,0x334155);
+st.coverH=H+roofH;
 const apex=xform(ox,oy,oz,cs,sn,0,H+roofH,0);
 const crn=[xform(ox,oy,oz,cs,sn,-hw,H,-hd),xform(ox,oy,oz,cs,sn,hw,H,-hd),xform(ox,oy,oz,cs,sn,hw,H,hd),xform(ox,oy,oz,cs,sn,-hw,H,hd)];
 for(let k=0;k<4;k++){
@@ -2081,7 +2117,7 @@ pushLocal(unitIco,ox,oy,oz,cs,sn,yaw,0,H-.084,0,.038,.042,.038,WARM_BULB,0,0,bul
 /* ร่มแม่ค้าตลาดแบบดั้งเดิม 8 กลีบ เส้นผ่านศูนย์กลาง 1.28 เท่าความยาวโต๊ะ เสาตรงอยู่หลังโต๊ะไม่ทะลุแผ่นโต๊ะหรือตัวแม่ค้า */
 const ty=.16,tw=.22,td=.34,tx=faceDir*.04;
 const poleX=tx-faceDir*(.5*tw+.028),poleZ=0;
-const H=.45,rad=.215;
+const H=.45,rad=.215;st.coverH=H+rad;
 const patRoll=rngColor();
 const UMB_PATTERNS=[
 [0xd6363a,0xd6363a,0xd6363a,0xd6363a,0xd6363a,0xd6363a,0xd6363a,0xd6363a],
@@ -3013,15 +3049,19 @@ if(hallSpec&&hallPeriodBufs){
     rQuad(ax,y0,az,bx,y0,bz,bx,y1,bz,ax,y1,az);
    }
   }
+  // ครีบโค้งบิดตามผิวโดม เว้นร่องระหว่างครีบ ใช้แกนและวัสดุร่วมเดิม
   const point=(r,a,y)=>[Math.cos(a)*r,y,Math.sin(a)*r];
-  const quadRotor=(a,b,c,d)=>rotorPos.push(...a,...b,...c,...a,...c,...d,...a,...c,...b,...a,...d,...c);
+  const ring=[[rB,0],[rD*.94,.22],[rD,.50],[rD*.90,.78],[rD*.60,.95]];
+  const pitch=Math.PI*2/tb.vaneCount;
+  const vane=(a,[r,h])=>point(r,a+pitch*.86*h,tb.domeHeightU*h);
   for(let k=0;k<tb.vaneCount;k++){
-   const a=k*Math.PI*2/tb.vaneCount,b=a+.18;
-   const p=point(rB,a,0),q=point(rD,a,.08),r=point(rD,b,.08),t=point(rB,b,0);
-   quadRotor(p,q,r,t);
-   quadRotor(q,point(rD*.65,a,tb.domeHeightU),point(rD*.65,b,tb.domeHeightU),r);
-   const topA=point(rD*.65,a,tb.domeHeightU),topB=point(rD*.65,b,tb.domeHeightU),topC=point(0,a,tb.domeHeightU);
-   rotorPos.push(...topA,...topC,...topB,...topA,...topB,...topC);
+   const a=k*pitch,b=a+pitch*.92;
+   for(let j=1;j<ring.length;j++){
+    const l=ring[j-1],h=ring[j],p=vane(a,l),q=vane(a,h),r=vane(b,h),s=vane(b,l);
+    rotorPos.push(...p,...q,...r,...p,...r,...s);
+   }
+   const rim=ring.at(-1);
+   rotorPos.push(...vane(a,rim),0,tb.domeHeightU,0,...vane(a+pitch,rim));
   }
   hallRotorSpecs=tb.placements.map((loc,i)=>({p:rPt(loc.centerA,y1,loc.centerS),phase:i*Math.PI*2/tb.count}));
   for(let i=0;i<hallRotorSpecs.length;i++){
@@ -3093,7 +3133,12 @@ if(hallSpec&&hallPeriodBufs){
   }
  }
  const signW3=hs.frontWidth-.24,signH3=+(signW3/signAspect).toFixed(4);
- const sGeo=new THREE.PlaneGeometry(signW3,signH3);
+ // ใช้ผิวคนละด้านในเมชเดียว กลับ UV ด้านหลังให้ตัวหนังสืออ่านได้ตามปกติ
+ const sGeo=new THREE.BufferGeometry(),w=signW3*.5,h=signH3*.5;
+ const face=[-w,h,0,w,h,0,-w,-h,0,w,-h,0];
+ sGeo.setAttribute("position",new THREE.Float32BufferAttribute([...face,...face],3));
+ sGeo.setAttribute("uv",new THREE.Float32BufferAttribute([0,1,1,1,0,0,1,0,1,1,0,1,1,0,0,0],2));
+ sGeo.setIndex([0,2,1,2,3,1,4,5,6,6,5,7]);
  ownedGeos.push(sGeo);
  hallSignMat=new THREE.MeshBasicMaterial(signTex?{map:signTex,transparent:!0,opacity:0,depthTest:!0}:{color:_LM.redSign.background,transparent:!0,opacity:0,depthTest:!0});
  ownedMats.push(hallSignMat);
@@ -3421,7 +3466,7 @@ if(hallRotorMesh){
  }
  hallRotorMesh.userData.lastTier=lodTier;
 }
-if(hallSignMesh)hallSignMesh.visible=openAlpha>.01&&lodTier<2;
+if(hallSignMesh)hallSignMesh.visible=openAlpha>.01;
 return effLight;
 }
 
@@ -3488,6 +3533,8 @@ sampleAt,tangentAt,sampleRoadS,tangentRoadS,groundY,xform,
 finalStalls,interiorStalls:hallSpec?hallSpec.interiorStalls:[],occupied,groundObstacles,gateways,gaps,areaWalkGraph,
 ballPit,bpData,bpKidVecs,bounceUniforms,
 marketFixtures,boundCenter,boundRadius,
+ speechCover:Math.max(...finalStalls.map(s=>s.coverH||0),0),
+ speechSign:hallSignMesh?{x:hallSignMesh.position.x,z:hallSignMesh.position.z,top:hallSignMesh.position.y+hallSignMesh.geometry.attributes.position.getY(0),halfW:hallSpec.frontWidth*.5}:null,
 stats,
 resolveCentralGain,
 applyVisualState,

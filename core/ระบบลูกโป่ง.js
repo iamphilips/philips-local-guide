@@ -1,4 +1,10 @@
 import{lodTier}from"./เขตควบคุมพื้นที่.js";
+import{getPropOffset}from"./ระบบเครื่องแต่งกาย.js";
+const stringAnchor=[];
+export function balloonAtPose(ag,pos,scale,alpha){
+ const [x,y,z]=getPropOffset(0,ag.sit||0,undefined,stringAnchor),yaw=ag.heading||0,c=Math.cos(yaw),s=Math.sin(yaw);
+ balloonHand(ag,pos.x+(x*c+z*s)*scale,pos.y+y*scale,pos.z+(z*c-x*s)*scale,scale,alpha);
+}
 /* ลูกโป่งส่วนบุคคลใช้เวลาเดียวกับโลกและลูปเดิม หนึ่ง token ต่อชีวิต
    ชุดอินสแตนซ์และเศษแยกจากพูลผู้ฅนเพื่อให้กลับเข้ากล้องได้หลังเจ้าของออกไปแล้ว */
 let active=null;

@@ -52,6 +52,18 @@ function canopy(g){
   g.face(0xffffff,tip,p,q,tip);g.face(0xffffff,tip,q,p,tip);
  }
 }
-const a=new WeakMap;export function getPropGeometries(t){let o=a.get(t);if(o)return o;const e=PROP_CATALOG.map(o=>{const e=n(t);if(o==="balloon")return null;return "flower_bouquet"===o?(e.box(14205861,0,.04,0,.07,.12,.07),e.box(5025616,0,.11,0,.095,.05,.095),e.box(15753874,-.03,.15,.01,.05,.05,.05),e.box(16766287,.03,.16,-.01,.05,.05,.05)):"shopping_bag"===o?(e.box(16777215,0,-.06,0,.14,.16,.07),e.box(14737632,0,.04,0,.09,.04,.02)):"fruit_vegetable_basket"===o?(e.box(12093254,0,-.05,0,.16,.11,.12),e.box(15022389,-.03,.02,.01,.055,.05,.055),e.box(6732650,.03,.02,-.01,.06,.05,.055),e.box(16754470,0,.03,.02,.05,.045,.05)):"umbrella"===o?(e.box(6111287,0,.22,0,.018,.48,.018),canopy(e)):"drink_cup"===o?(e.box(8703179,0,.03,0,.075,.12,.075),e.box(16740419,.015,.13,0,.012,.07,.012)):"food_box"===o?e.box(15378792,0,.02,0,.12,.07,.1):"ice_cream_cone"===o?(e.box(13933396,0,0,0,.055,.11,.055),e.box(16301008,0,.08,0,.085,.075,.085)):"popcorn_bag"===o?(e.box(15022389,0,.02,0,.09,.12,.065),e.box(16774557,0,.1,0,.095,.055,.07)):"camera"===o&&(e.box(2829616,0,0,0,.11,.075,.055),e.box(9479342,0,0,.035,.048,.048,.03),e.box(4545124,.035,.045,0,.03,.018,.03)),e.geo()});return a.set(t,e),e}
+const a=new WeakMap;export function getPropGeometries(t){let o=a.get(t);if(o)return o;const e=PROP_CATALOG.map(o=>{const e=n(t);if(o==="balloon")return null;return "flower_bouquet"===o?(e.box(14205861,0,.04,0,.07,.12,.07),e.box(5025616,0,.11,0,.095,.05,.095),e.box(15753874,-.03,.15,.01,.05,.05,.05),e.box(16766287,.03,.16,-.01,.05,.05,.05)):"shopping_bag"===o?(e.box(16777215,0,-.06,0,.14,.16,.07),e.box(14737632,0,.04,0,.09,.04,.02)):"fruit_vegetable_basket"===o?(e.box(12093254,0,-.05,0,.16,.11,.12),e.box(15022389,-.03,.02,.01,.055,.05,.055),e.box(6732650,.03,.02,-.01,.06,.05,.055),e.box(16754470,0,.03,.02,.05,.045,.05)):"umbrella"===o?(e.box(6111287,0,.25,0,.018,.55,.018),canopy(e)):"drink_cup"===o?(e.box(8703179,0,.03,0,.075,.12,.075),e.box(16740419,.015,.13,0,.012,.07,.012)):"food_box"===o?e.box(15378792,0,.02,0,.12,.07,.1):"ice_cream_cone"===o?(e.box(13933396,0,0,0,.055,.11,.055),e.box(16301008,0,.08,0,.085,.075,.085)):"popcorn_bag"===o?(e.box(15022389,0,.02,0,.09,.12,.065),e.box(16774557,0,.1,0,.095,.055,.07)):"camera"===o&&(e.box(2829616,0,0,0,.11,.075,.055),e.box(9479342,0,0,.035,.048,.048,.03),e.box(4545124,.035,.045,0,.03,.018,.03)),e.geo()});return a.set(t,e),e}
 /* ตำแหน่งยึดสิ่งของแต่ละชนิด (กล้องคล้องคอไม่ชนท่าทาง ส่วนของถือยึดมือซ้าย/ขวาอย่างเป็นระเบียบ) */
-export function getPropOffset(t,o,e){const n=PROP_CATALOG[t];return"camera"===n?[0,.41-.092*o,.105]:"umbrella"===n?[-.124,.28-.092*o,.04]:"shopping_bag"===n||"fruit_vegetable_basket"===n?[-.145,.2-.092*o,.02]:[-.124,.24+.14*e-.092*o,.04+.15*e]}
+// จุดปลายแขนซ้ายในพิกัดเดียวกับ vertex shader มือจับของจะไม่แกว่งตามก้าว
+export const HAND_GRIP=Object.freeze({x:-.124,y:.23,z:.025,seat:.092,up:.187,forward:.209,hold:.54,low:.23});
+export function gripLift(prop){
+ const key=PROP_CATALOG[prop];
+ if(!key||key==="camera")return 0;
+ return key==="shopping_bag"||key==="fruit_vegetable_basket"?HAND_GRIP.low:HAND_GRIP.hold;
+}
+export function getPropOffset(prop,sit,lift=gripLift(prop),out=[]){
+ const g=HAND_GRIP;
+ if(PROP_CATALOG[prop]==="camera"){out[0]=0;out[1]=.41-g.seat*sit;out[2]=.105}
+ else{out[0]=g.x;out[1]=g.y+g.up*lift-g.seat*sit;out[2]=g.z+g.forward*lift}
+ return out;
+}

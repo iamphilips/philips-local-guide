@@ -193,4 +193,4 @@ export function humanUmbrellaFoldShader(sh,basePatch){
 }
 
 /* การหมุนแบบ analytic ตามนาฬิกาตลาดกลาง ไม่มี timer หรือรอบอัปเดตเพิ่ม */
-export const HALL_TURBINE_MOTION=Object.freeze({angularSpeed:Math.PI*2});
+export const HALL_TURBINE_MOTION=Object.freeze({angularSpeed:Math.PI*2/36});

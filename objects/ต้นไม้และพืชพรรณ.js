@@ -50,11 +50,11 @@ for(const zone of _SS.zones){
   if(tryTree(x,z,broadleaf,zone.min,zone.max,zone.gap,_SS.roadPad)&&++count>=zone.limit)break;
  }
 }
-/* S1: เพิ่มต้นไม้ข้างตลาดฝั่ง 1129 (5 ต้น) และริมโขงฝั่งไทย (20 ต้น) ตรวจ accepted instances จริงผ่าน tryTree และ sampleMekongFlowInfo */
-let sxMkt=0,sxRiv=0;
+/* เติมพื้นที่ว่างทีหลังสุด บันทึกเฉพาะจุดที่ Core ปลูกได้จริง */
+let sxMkt=0,sxRiv=0;const marketSidePositions=[];
 seed=_SX.marketSide.seed;
 for(const [x,z] of _SX.marketSide.points){
- if(tryTree(x,z,broadleaf,_SX.marketSide.min,_SX.marketSide.max,_SX.marketSide.gap,_SX.marketSide.roadPad)&&++sxMkt>=_SX.marketSide.limit)break;
+ if(tryTree(x,z,broadleaf,_SX.marketSide.min,_SX.marketSide.max,_SX.marketSide.gap,_SX.marketSide.roadPad)){marketSidePositions.push({x,z});if(++sxMkt>=_SX.marketSide.limit)break;}
 }
 seed=_SX.thaiRiverbank.seed;
 /* ใช้แนวถนน 1129 ที่เตรียมจากโครงข่ายกลาง โดยแบ่งระยะทางจริง ไม่สุ่มกลางแม่น้ำ */
@@ -67,27 +67,32 @@ for(const f of __csShared.getPreparedFeatures()){
  for(let i=1;i<pts.length;i++){
   const a=pts[i-1],b=pts[i],dx=b.x-a.x,dz=b.z-a.z,len=Math.hypot(dx,dz);
   if(len<=1e-6)continue;
-  mkSegs.push({a,dx,dz,len,start:mkLen});mkLen+=len;
+  const flow=__csShared.sampleMekongFlowInfo;
+  if(typeof flow!=="function")continue;
+  const toward=flow(a.x-dz/len,a.z+dx/len)?.signed>flow(a.x+dz/len,a.z-dx/len)?.signed?1:-1;
+  mkSegs.push({a,dx,dz,len,toward,start:mkLen});mkLen+=len;
  }
 }
 const accepted=[];
 if(mkLen>0&&typeof __csShared.sampleMekongFlowInfo==="function"){
  const policy=_SX.thaiRiverbank;
- const bands=policy.limit,used=new Set;
- for(let round=0;round<Math.ceil(policy.maxTries/bands)&&sxRiv<bands;round++){
+ const bands=policy.limit,used=new Set;let tries=0;
+ while(tries<policy.maxTries&&sxRiv<bands){
   for(let band=0;band<bands&&sxRiv<bands;band++){
-   if(used.has(band))continue;
+   if(used.has(band)&&tries<policy.maxTries/2)continue;
+   if(++tries>policy.maxTries)break;
    const d=mkLen*(band+rand())/bands;
    const seg=mkSegs.find(s=>d<s.start+s.len)||mkSegs[mkSegs.length-1];
    const t=(d-seg.start)/seg.len,nx=-seg.dz/seg.len,nz=seg.dx/seg.len;
-   const off=(rand()<.5?-1:1)*(policy.offMin+rand()*(policy.offMax-policy.offMin));
+   const center=__csShared.sampleMekongFlowInfo(seg.a.x+seg.dx*t,seg.a.z+seg.dz*t);
+   const off=seg.toward*(policy.offMin+rand()*(policy.offMax-policy.offMin));
    const x=seg.a.x+seg.dx*t+nx*off,z=seg.a.z+seg.dz*t+nz*off;
    const mf=__csShared.sampleMekongFlowInfo(x,z);
-   if(!mf||!Number.isFinite(mf.signed)||mf.signed>=0)continue;
+   if(!mf||!Number.isFinite(mf.signed)||mf.signed>=0||!(mf.signed>center?.signed))continue;
    if(tryTree(x,z,Z_MEKONG,policy.min,policy.max,policy.gap,policy.roadPad)){sxRiv++;used.add(band);accepted.push({x,z,band});}
   }
  }
 }
-treeGroup.userData.sinsomboonExtraTrees={marketSide:sxMkt,thaiRiverbank:sxRiv,total:sxMkt+sxRiv,road1129Length:mkLen,road1129Positions:accepted};
+treeGroup.userData.sinsomboonExtraTrees={marketSide:sxMkt,marketSidePositions,thaiRiverbank:sxRiv,total:sxMkt+sxRiv,road1129Length:mkLen,road1129Positions:accepted};
 }finally{seed=savedInfill}}
 if(woodList.length){const m=new __csShared.THREE.InstancedMesh(sharedWoodGeo,sharedWoodMat,woodList.length);woodList.forEach((v,i)=>{dummy.position.set(v[0],v[1],v[2]),dummy.quaternion.set(v[3],v[4],v[5],v[6]),dummy.scale.set(v[7],v[8],v[9]),dummy.updateMatrix(),m.setMatrixAt(i,dummy.matrix),m.setColorAt(i,col.setHex(v[10]))}),m.instanceMatrix.needsUpdate=!0,m.instanceColor.needsUpdate=!0,m.computeBoundingSphere(),treeGroup.add(m)}if(leafList.length){const m=new __csShared.THREE.InstancedMesh(sharedLeafGeo,sharedLeafMat,leafList.length);leafList.forEach((v,i)=>{dummy.position.set(v[0],v[1],v[2]),dummy.rotation.set(v[3],v[4],v[5],"XYZ"),dummy.scale.set(v[6],v[7],v[8]),dummy.updateMatrix(),m.setMatrixAt(i,dummy.matrix),m.setColorAt(i,col.setHex(v[9]))}),m.instanceMatrix.needsUpdate=!0,m.instanceColor.needsUpdate=!0,m.computeBoundingSphere(),treeGroup.add(m)}if(frondList.length){const m=new __csShared.THREE.InstancedMesh(sharedFrondGeo,sharedFrondMat,frondList.length);frondList.forEach((v,i)=>{dummy.position.set(v[0],v[1],v[2]),dummy.rotation.set(v[3],v[4],v[5],"YXZ"),dummy.scale.set(v[6],v[7],v[8]),dummy.updateMatrix(),m.setMatrixAt(i,dummy.matrix),m.setColorAt(i,col.setHex(v[9]))}),m.instanceMatrix.needsUpdate=!0,m.instanceColor.needsUpdate=!0,m.computeBoundingSphere(),treeGroup.add(m)}if(shrubList.length){const m=new __csShared.THREE.InstancedMesh(sharedShrubGeo,sharedLeafMat,shrubList.length);shrubList.forEach((v,i)=>{dummy.position.set(v[0],v[1],v[2]),dummy.rotation.set(v[3],v[4],v[5],"XYZ"),dummy.scale.set(v[6],v[7],v[8]),dummy.updateMatrix(),m.setMatrixAt(i,dummy.matrix),m.setColorAt(i,col.setHex(v[9]))}),m.instanceMatrix.needsUpdate=!0,m.instanceColor.needsUpdate=!0,m.computeBoundingSphere(),treeGroup.add(m)}if(rockList.length){const m=new __csShared.THREE.InstancedMesh(sharedRockGeo,sharedLeafMat,rockList.length);rockList.forEach((v,i)=>{dummy.position.set(v[0],v[1],v[2]),dummy.rotation.set(v[3],v[4],v[5],"XYZ"),dummy.scale.set(v[6],v[7],v[8]),dummy.updateMatrix(),m.setMatrixAt(i,dummy.matrix),m.setColorAt(i,col.setHex(v[9]))}),m.instanceMatrix.needsUpdate=!0,m.instanceColor.needsUpdate=!0,m.computeBoundingSphere(),treeGroup.add(m)}if(shadowList.length){const m=new __csShared.THREE.InstancedMesh(sharedShadowGeo,sharedShadowMat,shadowList.length);shadowList.forEach((v,i)=>{dummy.position.set(v[0],v[1],v[2]),dummy.quaternion.identity(),dummy.scale.set(v[3],1,v[3]),dummy.updateMatrix(),m.setMatrixAt(i,dummy.matrix)}),m.instanceMatrix.needsUpdate=!0,m.computeBoundingSphere(),treeGroup.add(m)}treeGroup.visible=__csShared.state.showTrees}function updateTreePlacements(){createLowPolyTrees(),__csShared.rebuildFarms(),__csShared.rebuildDetails()}yield}

@@ -13,6 +13,7 @@ export const MARKET_CONFIG={
  pin:{lat:20.2739989,lng:100.0865476},
  rows:2,stallRange:[10,20],visitorPoolMax:20,initialActiveVisitors:[10,12],
  aisleTargetU:.48,interiorVendors:!0,reserveEastCorridor:!0,
+ walkLinks:{morning:"sunday_morning_market",evening:"chiang_saen_walking_street",viaStreet:"thursday_klongthom"},
  sourcePriority:{road:100,building:0},
  building:{
   front:{ratio:[16,9],openFront:!0,interiorStalls:!0},
