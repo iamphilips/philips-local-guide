@@ -679,8 +679,11 @@ sampleFootprint(mainWidth,sMainStart,sMainBack);
 const rampLen=.22;
 const portalOutPt=toW(bldgCenterA,sFrontStart-rampLen);
 const portalOutY=rawTerrainY(portalOutPt.x,portalOutPt.z);
+const rearOutPt=toW(bldgCenterA,sMainBack+rampLen);
+const rearDoorLandY=rawTerrainY(rearOutPt.x,rearOutPt.z);
 if(Number.isFinite(portalOutY))terrainSamples.push(portalOutY);
-if(!terrainSamples.length||!Number.isFinite(portalOutY))return blocked("BLOCKED_HALL_TERRAIN");
+if(Number.isFinite(rearDoorLandY))terrainSamples.push(rearDoorLandY);
+if(!terrainSamples.length||!Number.isFinite(portalOutY)||!Number.isFinite(rearDoorLandY))return blocked("BLOCKED_HALL_TERRAIN");
 const minTerrainY=Math.min(...terrainSamples),maxTerrainY=Math.max(...terrainSamples);
 const floorClearance=.045;
 const floorTopY=maxTerrainY+floorClearance;
@@ -845,14 +848,16 @@ const nUHead=addHN(aHead,sAisle,"uturn_head");
 const nUTail=addHN(aTail,sAisle,"uturn_tail");
 const nAL1=addHN(uturnPadU+.5*pitch,sAisle,"OUTDOOR_AISLE");
 const nAL2=addHN(uturnPadU+2.5*pitch,sAisle,"OUTDOOR_AISLE");
+const nACW=addHN(+(aMid-.24).toFixed(4),sAisle,"OUTDOOR_AISLE");
 const nAC=addHN(aMid,sAisle,"OUTDOOR_AISLE");
+const nACE=addHN(+(aMid+.24).toFixed(4),sAisle,"OUTDOOR_AISLE");
 const nAR1=addHN(uturnPadU+6.5*pitch,sAisle,"OUTDOOR_AISLE");
 const nAR2=addHN(uturnPadU+8.5*pitch,sAisle,"OUTDOOR_AISLE");
 const nCorrMid=eastCorridorExt>.25?addHN(+(totalLen+.5*eastCorridorExt).toFixed(4),sAisle,"RESERVED_CORRIDOR_1129"):null;
 linkHN(nRoadW,nUHead);linkHN(nRoadE,nUTail);
-linkHN(nUHead,nAL1);linkHN(nAL1,nAL2);linkHN(nAL2,nAC);linkHN(nAC,nAR1);linkHN(nAR1,nAR2);
+linkHN(nUHead,nAL1);linkHN(nAL1,nAL2);linkHN(nAL2,nACW);linkHN(nACW,nAC);linkHN(nAC,nACE);linkHN(nACE,nAR1);linkHN(nAR1,nAR2);
 if(nCorrMid!==null){linkHN(nAR2,nCorrMid);linkHN(nCorrMid,nUTail);}else{linkHN(nAR2,nUTail);}
-linkHN(nFrontGap,nAC);
+linkHN(nFrontGap,nAC);linkHN(nFrontGap,nACW);linkHN(nFrontGap,nACE);
 /* 4. FRONT_PORTAL -> 5. FRONT_INTERIOR_AISLE -> 6. MAIN_PORTAL -> 7. MAIN_INTERIOR_AISLE */
 const nFrontPortal=addHN(aMid,sFrontStart,"FRONT_PORTAL",{isIndoor:!0});
 const nFrontInt1=addHN(aMid,sFrontStart+.35*frontDepth,"FRONT_INTERIOR_AISLE",{isIndoor:!0,isBuilding:!0});
@@ -861,7 +866,7 @@ const nMainPortal=addHN(aMid,sMainStart,"MAIN_PORTAL",{isIndoor:!0,isBuilding:!0
 const nMainInt1=addHN(aMid,sMainStart+.28*mainDepth,"MAIN_INTERIOR_AISLE",{isIndoor:!0,isBuilding:!0});
 const nMainInt2=addHN(aMid,sMainStart+.56*mainDepth,"MAIN_INTERIOR_AISLE",{isIndoor:!0,isBuilding:!0});
 const nMainTurn=addHN(aMid,sMainStart+.80*mainDepth,"MAIN_INTERIOR_AISLE",{isIndoor:!0,isBuilding:!0});
-linkHN(nAC,nFrontPortal);
+linkHN(nAC,nFrontPortal);linkHN(nACW,nFrontPortal);linkHN(nACE,nFrontPortal);
 linkHN(nFrontPortal,nFrontInt1);linkHN(nFrontInt1,nFrontInt2);
 linkHN(nFrontInt2,nMainPortal);
 linkHN(nMainPortal,nMainInt1);linkHN(nMainInt1,nMainInt2);linkHN(nMainInt2,nMainTurn);
@@ -876,13 +881,18 @@ areaWalkGraph={
  hallGraph:!0,sourcePriority:{road:100,building:0},
  connectedFromBoth:!0,reachableCount:gNodes.length,edgeChecks,blockedEdgeCount,treeTrunks:[]
 };
+const isSinsomboonHall=cfg?.id==="sinsomboon_market";
+const s5CenterS=+(sMainStart+.5*mainDepth).toFixed(4);
+const s5WinSpec=isSinsomboonHall?{count:2,widthU:.64,heightU:.26,bottomU:.36,topU:.62,frameThicknessU:.03,centerS:s5CenterS,s0:+(s5CenterS-.32).toFixed(4),s1:+(s5CenterS+.32).toFixed(4)}:null;
+const s6TurbSpec=isSinsomboonHall?{count:1,centerA:bldgCenterA,centerS:s5CenterS,baseBottomY:+(mainRidgeH-.02).toFixed(4),baseRadiusU:.085,baseHeightU:.06,domeRadiusU:.12,domeDiameterU:.24,domeHeightU:.16,vaneCount:6,animated:!1}:null;
 hallSpec={
  toW,etx,etz,esx,esz,stallYaw,stCs,stSn,totalLen,pitch,slotsPerRow,doorStart,doorEnd,
  roadHalfW,sRoadReturn,sRow1,sAisle,sRow2,aisleClearU,minOpposingPassW,minSweptOpposingW,
  sFrontStart,frontWidth,frontDepth,sMainStart,mainWidth,mainDepth,sMainBack,
  bldgCenterA,doorHalfW,portalHalfW,frontOpenHalfW,
  frontWallH,frontEaveH,frontBackH,mainEaveH,mainRidgeH,
- minTerrainY,maxTerrainY,floorTopY,skirtBottomY,portalOutY,rampStartY,rampLen,hallWalkY,
+ minTerrainY,maxTerrainY,floorTopY,skirtBottomY,portalOutY,rearDoorLandY,rearOpenH:Math.min(mainEaveH-.08,.68),rampStartY,rampLen,hallWalkY,
+ sideWindows:s5WinSpec,roofTurbine:s6TurbSpec,
  roadSegLen,maxChordDev,westClearU,eastClearU,hallPeriodCounts,interiorStalls,
  dimensions:{
   simulated:!0,
@@ -902,6 +912,12 @@ hallSpec={
   eastCorridorExtU:+eastCorridorExt.toFixed(4),
   eastCorridorRemainTo1129U:+(eastClearU-eastCorridorExt).toFixed(4),
   rearVisualOpeningW:cfg.building?.main?.rearVisualOpening?+(2*portalHalfW).toFixed(4):0,
+  sideWindowCount:s5WinSpec?s5WinSpec.count:0,
+  sideWindowW:s5WinSpec?s5WinSpec.widthU:0,
+  sideWindowH:s5WinSpec?s5WinSpec.heightU:0,
+  roofTurbineCount:s6TurbSpec?s6TurbSpec.count:0,
+  roofTurbineVanes:s6TurbSpec?s6TurbSpec.vaneCount:0,
+  roofTurbineTopY:s6TurbSpec?+(floorTopY+s6TurbSpec.baseBottomY+s6TurbSpec.baseHeightU+s6TurbSpec.domeHeightU).toFixed(4):0,
   westJunctionClearM:+(westClearU*metersPerUnit).toFixed(2),eastJunctionClearM:+(eastClearU*metersPerUnit).toFixed(2)
  }
 };
@@ -2189,7 +2205,18 @@ if(hallSpec){
  hQuad(fA1,skY,hs.sMainStart,mA1,skY,hs.sMainStart,mA1,bY,hs.sMainStart,fA1,bY,hs.sMainStart,skirtHex);
  hQuad(mA0,skY,hs.sMainStart,mA0,skY,hs.sMainBack,mA0,bY,hs.sMainBack,mA0,bY,hs.sMainStart,skirtHex);
  hQuad(mA1,skY,hs.sMainStart,mA1,skY,hs.sMainBack,mA1,bY,hs.sMainBack,mA1,bY,hs.sMainStart,skirtHex);
- hQuad(mA0,skY,hs.sMainBack,mA1,skY,hs.sMainBack,mA1,bY,hs.sMainBack,mA0,bY,hs.sMainBack,skirtHex);
+ const rearOpen=!!cfg.building?.main?.rearVisualOpening;
+ if(rearOpen){
+  if(pA0>mA0+.01)hQuad(mA0,skY,hs.sMainBack,pA0,skY,hs.sMainBack,pA0,bY,hs.sMainBack,mA0,bY,hs.sMainBack,skirtHex);
+  if(mA1>pA1+.01)hQuad(pA1,skY,hs.sMainBack,mA1,skY,hs.sMainBack,mA1,bY,hs.sMainBack,pA1,bY,hs.sMainBack,skirtHex);
+  const rLandY=hs.rearDoorLandY+.008;
+  hQuad(pA0,bY,hs.sMainBack,pA1,bY,hs.sMainBack,pA1,rLandY,hs.sMainBack+hs.rampLen,pA0,rLandY,hs.sMainBack+hs.rampLen,floorHex);
+  hQuad(pA0,skY,hs.sMainBack,pA0,skY,hs.sMainBack+hs.rampLen,pA0,rLandY,hs.sMainBack+hs.rampLen,pA0,bY,hs.sMainBack,skirtHex);
+  hQuad(pA1,skY,hs.sMainBack,pA1,skY,hs.sMainBack+hs.rampLen,pA1,rLandY,hs.sMainBack+hs.rampLen,pA1,bY,hs.sMainBack,skirtHex);
+  hQuad(pA0,skY,hs.sMainBack+hs.rampLen,pA1,skY,hs.sMainBack+hs.rampLen,pA1,rLandY,hs.sMainBack+hs.rampLen,pA0,rLandY,hs.sMainBack+hs.rampLen,skirtHex);
+ }else{
+  hQuad(mA0,skY,hs.sMainBack,mA1,skY,hs.sMainBack,mA1,bY,hs.sMainBack,mA0,bY,hs.sMainBack,skirtHex);
+ }
  /* โครงเหล็กแดงด้านหน้าส่วนเปิดโล่ง (เสาซ้าย-ขวา + คานบน + ขอบชายคาฟ้าอมเขียว) */
  hQuad(fA0,bY+hs.frontWallH-.05,hs.sFrontStart-.01,fA1,bY+hs.frontWallH-.05,hs.sFrontStart-.01,fA1,bY+hs.frontWallH+.02,hs.sFrontStart-.01,fA0,bY+hs.frontWallH+.02,hs.sFrontStart-.01,redFrame);
  for(const colA of[fA0+.04,fA1-.04]){
@@ -2202,13 +2229,13 @@ if(hallSpec){
  hQuad(pA0,bY+hs.frontWallH-.04,hs.sMainStart-.01,pA1,bY+hs.frontWallH-.04,hs.sMainStart-.01,pA1,bY+hs.frontWallH+.01,hs.sMainStart-.01,pA0,bY+hs.frontWallH+.01,hs.sMainStart-.01,redFrame);
  /* ขอบชายคาหน้าสีฟ้าอมเขียวใต้แนวหลังคาหน้า */
  hQuad(fA0-.05,bY+hs.frontEaveH-.04,hs.sFrontStart-.14,fA1+.05,bY+hs.frontEaveH-.04,hs.sFrontStart-.14,fA1+.05,bY+hs.frontEaveH,hs.sFrontStart-.14,fA0-.05,bY+hs.frontEaveH,hs.sFrontStart-.14,trimTeal);
- /* S4: กรอบช่องเปิดด้านหลังอาคารหลักสีแดง (เปิดเพื่อการมองเห็นเท่านั้น ผนัง collision ด้านหลังยังคงปิดเต็มแนว) */
- const rearOpen=!!cfg.building?.main?.rearVisualOpening;
+ /* S4: กรอบช่องเปิดด้านหลังอาคารหลักสีแดง (สูง 0.68u เปิดเพื่อการมองเห็นเท่านั้น ผนัง collision ด้านหลังยังคงปิดเต็มแนว) */
+ const rOpenH=hs.rearOpenH||hs.frontWallH;
  if(rearOpen){
   for(const colA of[pA0-.02,pA1+.02]){
-   hQuad(colA-.02,bY,hs.sMainBack+.01,colA+.02,bY,hs.sMainBack+.01,colA+.02,bY+hs.frontWallH,hs.sMainBack+.01,colA-.02,bY+hs.frontWallH,hs.sMainBack+.01,redFrame);
+   hQuad(colA-.02,bY,hs.sMainBack+.01,colA+.02,bY,hs.sMainBack+.01,colA+.02,bY+rOpenH,hs.sMainBack+.01,colA-.02,bY+rOpenH,hs.sMainBack+.01,redFrame);
   }
-  hQuad(pA0,bY+hs.frontWallH-.04,hs.sMainBack+.01,pA1,bY+hs.frontWallH-.04,hs.sMainBack+.01,pA1,bY+hs.frontWallH+.01,hs.sMainBack+.01,pA0,bY+hs.frontWallH+.01,hs.sMainBack+.01,redFrame);
+  hQuad(pA0,bY+rOpenH-.04,hs.sMainBack+.01,pA1,bY+rOpenH-.04,hs.sMainBack+.01,pA1,bY+rOpenH+.01,hs.sMainBack+.01,pA0,bY+rOpenH+.01,hs.sMainBack+.01,redFrame);
  }
  /* S8+S9: แผงภายในอาคารจากแม่แบบกลางจริง คืนจุดแม่ค้าประจำแผง (14 แผง) และโคมไฟแผงกลางเดิมสำหรับแสงตอน night */
  if(hs.interiorStalls?.length){
@@ -2226,12 +2253,21 @@ if(hallSpec){
  hQuad(fA0,bY,hs.sFrontStart,fA0,bY,hs.sMainStart,fA0,bY+hs.frontBackH,hs.sMainStart,fA0,bY+hs.frontEaveH,hs.sFrontStart,coarseWall,coarsePos,coarseCol);
  hQuad(fA1,bY,hs.sFrontStart,fA1,bY,hs.sMainStart,fA1,bY+hs.frontBackH,hs.sMainStart,fA1,bY+hs.frontEaveH,hs.sFrontStart,coarseWall,coarsePos,coarseCol);
  hQuad(fA0,bY+hs.frontWallH-.05,hs.sFrontStart-.01,fA1,bY+hs.frontWallH-.05,hs.sFrontStart-.01,fA1,bY+hs.frontWallH+.02,hs.sFrontStart-.01,fA0,bY+hs.frontWallH+.02,hs.sFrontStart-.01,redFrame,coarsePos,coarseCol);
- hQuad(mA0,bY,hs.sMainStart,mA0,bY,hs.sMainBack,mA0,bY+hs.mainEaveH,hs.sMainBack,mA0,bY+hs.mainEaveH,hs.sMainStart,coarseWall,coarsePos,coarseCol);
- hQuad(mA1,bY,hs.sMainStart,mA1,bY,hs.sMainBack,mA1,bY+hs.mainEaveH,hs.sMainBack,mA1,bY+hs.mainEaveH,hs.sMainStart,coarseWall,coarsePos,coarseCol);
+ /* S5: ผนังด้านข้างอาคารหลักใน coarse LOD ใช้ข้อมูลช่องเปิดเดียวกับ near LOD แทนด้วยแถบผนัง 4 ส่วนรอบช่องเปิดจริง */
+ const emitCoarseSideWall=(wallA)=>{
+  const w=hs.sideWindows;
+  if(!w){hQuad(wallA,bY,hs.sMainStart,wallA,bY,hs.sMainBack,wallA,bY+hs.mainEaveH,hs.sMainBack,wallA,bY+hs.mainEaveH,hs.sMainStart,coarseWall,coarsePos,coarseCol);return;}
+  hQuad(wallA,bY,hs.sMainStart,wallA,bY,w.s0,wallA,bY+hs.mainEaveH,w.s0,wallA,bY+hs.mainEaveH,hs.sMainStart,coarseWall,coarsePos,coarseCol);
+  hQuad(wallA,bY,w.s1,wallA,bY,hs.sMainBack,wallA,bY+hs.mainEaveH,hs.sMainBack,wallA,bY+hs.mainEaveH,w.s1,coarseWall,coarsePos,coarseCol);
+  hQuad(wallA,bY,w.s0,wallA,bY,w.s1,wallA,bY+w.bottomU,w.s1,wallA,bY+w.bottomU,w.s0,coarseWall,coarsePos,coarseCol);
+  hQuad(wallA,bY+w.topU,w.s0,wallA,bY+w.topU,w.s1,wallA,bY+hs.mainEaveH,w.s1,wallA,bY+hs.mainEaveH,w.s0,coarseWall,coarsePos,coarseCol);
+ };
+ emitCoarseSideWall(mA0);
+ emitCoarseSideWall(mA1);
  if(rearOpen){
   if(pA0>mA0+.02)hQuad(mA0,bY,hs.sMainBack,pA0,bY,hs.sMainBack,pA0,bY+hs.mainEaveH,hs.sMainBack,mA0,bY+hs.mainEaveH,hs.sMainBack,coarseWall,coarsePos,coarseCol);
   if(mA1>pA1+.02)hQuad(pA1,bY,hs.sMainBack,mA1,bY,hs.sMainBack,mA1,bY+hs.mainEaveH,hs.sMainBack,pA1,bY+hs.mainEaveH,hs.sMainBack,coarseWall,coarsePos,coarseCol);
-  hQuad(pA0,bY+hs.frontWallH,hs.sMainBack,pA1,bY+hs.frontWallH,hs.sMainBack,pA1,bY+hs.mainEaveH,hs.sMainBack,pA0,bY+hs.mainEaveH,hs.sMainBack,coarseWall,coarsePos,coarseCol);
+  hQuad(pA0,bY+rOpenH,hs.sMainBack,pA1,bY+rOpenH,hs.sMainBack,pA1,bY+hs.mainEaveH,hs.sMainBack,pA0,bY+hs.mainEaveH,hs.sMainBack,coarseWall,coarsePos,coarseCol);
  }else{
   hQuad(mA0,bY,hs.sMainBack,mA1,bY,hs.sMainBack,mA1,bY+hs.mainEaveH,hs.sMainBack,mA0,bY+hs.mainEaveH,hs.sMainBack,coarseWall,coarsePos,coarseCol);
  }
@@ -2903,13 +2939,31 @@ if(hallSpec&&hallPeriodBufs){
  rQuad(fA0,0,hs.sFrontStart,fA0,0,hs.sMainStart,fA0,hs.frontBackH,hs.sMainStart,fA0,hs.frontEaveH,hs.sFrontStart);
  rQuad(fA1,0,hs.sFrontStart,fA1,0,hs.sMainStart,fA1,hs.frontBackH,hs.sMainStart,fA1,hs.frontEaveH,hs.sFrontStart);
  rQuad(fA0-.06,hs.frontEaveH,hs.sFrontStart-.14,fA1+.06,hs.frontEaveH,hs.sFrontStart-.14,fA1+.06,hs.frontBackH,hs.sMainStart+.02,fA0-.06,hs.frontBackH,hs.sMainStart+.02);
- /* 2. อาคารหลัก (3:4): ผนังเมทัลชีตข้าง-หลัง-ปีกเชื่อม (เว้นประตูภายใน ไม่มีทางออกหลัง/ข้าง) + หลังคาจั่วสูงสันตามแนวลึกเข้าด้านหลัง */
- rQuad(mA0,0,hs.sMainStart,mA0,0,hs.sMainBack,mA0,hs.mainEaveH,hs.sMainBack,mA0,hs.mainEaveH,hs.sMainStart);
- rQuad(mA1,0,hs.sMainStart,mA1,0,hs.sMainBack,mA1,hs.mainEaveH,hs.sMainBack,mA1,hs.mainEaveH,hs.sMainStart);
+ /* 2. อาคารหลัก (3:4): ผนังเมทัลชีตข้าง-หลัง-ปีกเชื่อม + แม่แบบช่องหน้าต่าง S5 (แถบผนัง 4 ส่วน + กรอบนอก 0.03u) + หลังคาจั่วสูง */
+ const emitHallWindowedWall=(wallA,outSign)=>{
+  const w=hs.sideWindows;
+  if(!w){rQuad(wallA,0,hs.sMainStart,wallA,0,hs.sMainBack,wallA,hs.mainEaveH,hs.sMainBack,wallA,hs.mainEaveH,hs.sMainStart);return;}
+  rQuad(wallA,0,hs.sMainStart,wallA,0,w.s0,wallA,hs.mainEaveH,w.s0,wallA,hs.mainEaveH,hs.sMainStart);
+  rQuad(wallA,0,w.s1,wallA,0,hs.sMainBack,wallA,hs.mainEaveH,hs.sMainBack,wallA,hs.mainEaveH,w.s1);
+  rQuad(wallA,0,w.s0,wallA,0,w.s1,wallA,w.bottomU,w.s1,wallA,w.bottomU,w.s0);
+  rQuad(wallA,w.topU,w.s0,wallA,w.topU,w.s1,wallA,hs.mainEaveH,w.s1,wallA,hs.mainEaveH,w.s0);
+  const ft=w.frameThicknessU,fa=wallA+outSign*.014;
+  rQuad(fa,w.bottomU-ft,w.s0-ft,fa,w.bottomU-ft,w.s1+ft,fa,w.bottomU,w.s1+ft,fa,w.bottomU,w.s0-ft);
+  rQuad(fa,w.topU,w.s0-ft,fa,w.topU,w.s1+ft,fa,w.topU+ft,w.s1+ft,fa,w.topU+ft,w.s0-ft);
+  rQuad(fa,w.bottomU,w.s0-ft,fa,w.bottomU,w.s0,fa,w.topU,w.s0,fa,w.topU,w.s0-ft);
+  rQuad(fa,w.bottomU,w.s1,fa,w.bottomU,w.s1+ft,fa,w.topU,w.s1+ft,fa,w.topU,w.s1);
+  rQuad(wallA,w.bottomU,w.s0,wallA,w.bottomU,w.s1,fa,w.bottomU,w.s1,fa,w.bottomU,w.s0);
+  rQuad(wallA,w.topU,w.s0,wallA,w.topU,w.s1,fa,w.topU,w.s1,fa,w.topU,w.s0);
+  rQuad(wallA,w.bottomU,w.s0,fa,w.bottomU,w.s0,fa,w.topU,w.s0,wallA,w.topU,w.s0);
+  rQuad(wallA,w.bottomU,w.s1,fa,w.bottomU,w.s1,fa,w.topU,w.s1,wallA,w.topU,w.s1);
+ };
+ emitHallWindowedWall(mA0,-1);
+ emitHallWindowedWall(mA1,1);
  if(cfg.building?.main?.rearVisualOpening){
   if(pA0>mA0+.02)rQuad(mA0,0,hs.sMainBack,pA0,0,hs.sMainBack,pA0,hs.mainEaveH,hs.sMainBack,mA0,hs.mainEaveH,hs.sMainBack);
   if(mA1>pA1+.02)rQuad(pA1,0,hs.sMainBack,mA1,0,hs.sMainBack,mA1,hs.mainEaveH,hs.sMainBack,pA1,hs.mainEaveH,hs.sMainBack);
-  rQuad(pA0,hs.frontWallH,hs.sMainBack,pA1,hs.frontWallH,hs.sMainBack,pA1,hs.mainEaveH,hs.sMainBack,pA0,hs.mainEaveH,hs.sMainBack);
+  const rH=hs.rearOpenH||hs.frontWallH;
+  rQuad(pA0,rH,hs.sMainBack,pA1,rH,hs.sMainBack,pA1,hs.mainEaveH,hs.sMainBack,pA0,hs.mainEaveH,hs.sMainBack);
  }else{
   rQuad(mA0,0,hs.sMainBack,mA1,0,hs.sMainBack,mA1,hs.mainEaveH,hs.sMainBack,mA0,hs.mainEaveH,hs.sMainBack);
  }
@@ -2922,6 +2976,36 @@ if(hallSpec&&hallPeriodBufs){
  /* แผ่นหลังคาจั่วตามยาว 2 ข้าง (ซ้าย-ขวาของสันจั่วที่ทอดยาวตามแนวลึกเข้าด้านหลัง) */
  rQuad(mA0-.08,hs.mainEaveH-.02,hs.sMainStart-.06,hs.bldgCenterA,hs.mainRidgeH,hs.sMainStart-.06,hs.bldgCenterA,hs.mainRidgeH,hs.sMainBack+.08,mA0-.08,hs.mainEaveH-.02,hs.sMainBack+.08);
  rQuad(hs.bldgCenterA,hs.mainRidgeH,hs.sMainStart-.06,mA1+.08,hs.mainEaveH-.02,hs.sMainStart-.06,mA1+.08,hs.mainEaveH-.02,hs.sMainBack+.08,hs.bldgCenterA,hs.mainRidgeH,hs.sMainBack+.08);
+ /* S6: แม่แบบลูกหมุนระบายอากาศแบบสถิตบนสันหลังคา (คอท่อ + โดมครีบ 6 ซี่ รวมแบตช์ hallRoofMat เดิม ไม่เพิ่ม draw call หรือ loop) */
+ const emitHallRoofTurbine=(tb)=>{
+  if(!tb)return;
+  const ca=tb.centerA,cs=tb.centerS,y0=tb.baseBottomY,y1=y0+tb.baseHeightU,yTop=y1+tb.domeHeightU;
+  const rB=tb.baseRadiusU,rD=tb.domeRadiusU,nSeg=12,nV=tb.vaneCount;
+  const ringPt=(r,ang)=>[ca+Math.cos(ang)*r,cs+Math.sin(ang)*r];
+  const prof=[[rB,y1],[rD*.92,y1+.018],[rD,y1+.085],[rD*.72,y1+.142]];
+  for(let i=0;i<nSeg;i++){
+   const a0=i*Math.PI*2/nSeg,a1=(i+1)*Math.PI*2/nSeg;
+   const [ba0,bs0]=ringPt(rB,a0),[ba1,bs1]=ringPt(rB,a1);
+   rQuad(ba0,y0,bs0,ba1,y0,bs1,ba1,y1,bs1,ba0,y1,bs0);
+   for(let r=0;r<prof.length-1;r++){
+    const [ra,ya]=prof[r],[rb,yb]=prof[r+1];
+    const [pa0,ps0]=ringPt(ra,a0),[pa1,ps1]=ringPt(ra,a1);
+    const [qa0,qs0]=ringPt(rb,a0),[qa1,qs1]=ringPt(rb,a1);
+    rQuad(pa0,ya,ps0,pa1,ya,ps1,qa1,yb,qs1,qa0,yb,qs0);
+   }
+   const [ta0,ts0]=ringPt(prof[3][0],a0),[ta1,ts1]=ringPt(prof[3][0],a1);
+   rTri(ta0,prof[3][1],ts0,ta1,prof[3][1],ts1,ca,yTop,cs);
+  }
+  for(let k=0;k<nV;k++){
+   const ang=k*Math.PI*2/nV,ang2=ang+.18;
+   const [ia0,is0]=ringPt(rB*1.01,ang),[oa0,os0]=ringPt(rD*.98,ang2);
+   const [im0,ims0]=ringPt(rD*.86,ang),[om0,oms0]=ringPt(rD,ang2);
+   const [it0,its0]=ringPt(rD*.66,ang),[ot0,ots0]=ringPt(rD*.78,ang2);
+   rQuad(ia0,y1+.01,is0,oa0,y1+.022,os0,om0,y1+.085,oms0,im0,y1+.085,ims0);
+   rQuad(im0,y1+.085,ims0,om0,y1+.085,oms0,ot0,y1+.142,ots0,it0,y1+.142,its0);
+  }
+ };
+ emitHallRoofTurbine(hs.roofTurbine);
  const rGeo=new THREE.BufferGeometry;
  rGeo.setAttribute("position",new THREE.Float32BufferAttribute(rPos,3));
  rGeo.computeVertexNormals();
@@ -3214,7 +3298,7 @@ if(cfg.reviewArea&&reviewMeta&&Array.isArray(p.hoverables)){
  const boxes=occupied.filter(o=>o.tag!=="bp_entry");
  let top=-Infinity,bottom=Infinity;
  for(const arr of [solidPos,coarsePos,bpWallPos])for(let i=1;i<arr.length;i+=3){top=Math.max(top,arr[i]);bottom=Math.min(bottom,arr[i]);}
- if(hallSpec){top=Math.max(top,hallSpec.floorTopY+hallSpec.mainRidgeH);}
+ if(hallSpec){const tb=hallSpec.roofTurbine;top=Math.max(top,hallSpec.floorTopY+(tb?tb.baseBottomY+tb.baseHeightU+tb.domeHeightU:hallSpec.mainRidgeH));}
  const height=Math.max(.3,top-bottom);
  for(let i=0;i<=steps;i++){
   const s=totalLen*i/steps,pt=sampleRoadS(s),tg=tangentRoadS(s);
@@ -3260,7 +3344,7 @@ return 0;
 }
 /* เฟดทยอยทีละกลุ่มอย่างนุ่มนวลสำหรับองค์ประกอบตลาดทั้งหมด */
 const _stagger=(e,t,r)=>{if(e<=t)return 0;if(e>=r)return 1;const n=(e-t)/(r-t);return n*n*(3-2*n)};
-function applyVisualState(openAlpha,centralGain,lodTier,simTime,mode){root.visible=openAlpha>.01;const mainA=cfg.staggerFade?_stagger(openAlpha,0,.74):openAlpha,bpA=cfg.staggerFade?_stagger(openAlpha,.12,.84):openAlpha,lightA=cfg.staggerFade?_stagger(openAlpha,.26,1):openAlpha,effLight=Math.max(0,Math.min(1,centralGain))*lightA;matMain.opacity=mainA,matMain.emissiveIntensity=0,matBp&&(matBp.opacity=bpA,matBp.emissiveIntensity=0),hallRoofMat&&(hallRoofMat.opacity=mainA),hallSignMat&&(hallSignMat.opacity=mainA),lampGain.value=centralGain,matBulb.opacity=effLight,glowMat.uniforms.uGain.value=effLight,"function"==typeof p.lighting?.setMarketGlowGain&&p.lighting.setMarketGlowGain(marketId,lightA);
+function applyVisualState(openAlpha,centralGain,lodTier,simTime,mode){root.visible=openAlpha>.01;const mainA=cfg.staggerFade?_stagger(openAlpha,0,.74):openAlpha,bpA=cfg.staggerFade?_stagger(openAlpha,.12,.84):openAlpha,lightA=cfg.staggerFade?_stagger(openAlpha,.26,1):openAlpha,effLight=Math.max(0,Math.min(1,centralGain))*lightA;matMain.opacity=mainA,matMain.emissiveIntensity=0,matBp&&(matBp.opacity=bpA,matBp.emissiveIntensity=0),hallRoofMat&&(hallRoofMat.opacity=mainA,hallRoofMat.transparent=mainA<.999),hallSignMat&&(hallSignMat.opacity=mainA),lampGain.value=centralGain,matBulb.opacity=effLight,glowMat.uniforms.uGain.value=effLight,"function"==typeof p.lighting?.setMarketGlowGain&&p.lighting.setMarketGlowGain(marketId,lightA);
 if(smokeMat){smokeMat.uniforms.uTime.value=simTime;smokeMat.uniforms.uAlpha.value=openAlpha*(lodTier<2?1:0);}
 if(mainMesh)mainMesh.visible=lodTier<2;
 if(cableMesh)cableMesh.visible=lodTier===0;
