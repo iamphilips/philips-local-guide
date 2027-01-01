@@ -556,18 +556,22 @@ const pinXZ=latLngToXZ(cfg.pin.lat,cfg.pin.lng);
 const pRefM=latLngToXZ(cfg.pin.lat+.001,cfg.pin.lng);
 const refDistU=Math.hypot(pRefM.x-pinXZ.x,pRefM.z-pinXZ.z);
 metersPerUnit=refDistU>1e-6?111.32/refDistU:34.85;
-/* อ่านแนวถนนพหลโยธินจริงจาก Core (fallback เฉพาะจุดปลายช่วงถนนสาย 2 -> ริมโขง 1129 เมื่อทดสอบ headless) */
+/* อ่านแนวถนนพหลโยธินจริงจาก Core (snapping จุดแยกถนนสาย 2 และริมโขง 1129 ลงบน polyline ที่ถูกแบ่งย่อย ~0.55u) */
 const rawLine=p.marketLine?.(cfg.roadName);
 let segA=latLngToXZ(20.2741,100.08511),segB=latLngToXZ(20.27423,100.0881);
 if(rawLine?.length>=2){
- let bestD=1e9;
- for(let i=0;i<rawLine.length-1;i++){
-  const a=rawLine[i],b=rawLine[i+1],dx=b.x-a.x,dz=b.z-a.z,l2=dx*dx+dz*dz;
-  if(l2<1e-6)continue;
-  const t=Math.max(0,Math.min(1,((pinXZ.x-a.x)*dx+(pinXZ.z-a.z)*dz)/l2));
-  const d=Math.hypot(pinXZ.x-(a.x+t*dx),pinXZ.z-(a.z+t*dz));
-  if(d<bestD){bestD=d;segA={x:a.x,z:a.z};segB={x:b.x,z:b.z};}
- }
+ const snapToLine=q=>{
+  let bestD=1e9,bestP=q;
+  for(let i=0;i<rawLine.length-1;i++){
+   const a=rawLine[i],b=rawLine[i+1],dx=b.x-a.x,dz=b.z-a.z,l2=dx*dx+dz*dz;
+   const t=l2>1e-6?Math.max(0,Math.min(1,((q.x-a.x)*dx+(q.z-a.z)*dz)/l2)):0;
+   const px=a.x+t*dx,pz=a.z+t*dz,d=Math.hypot(q.x-px,q.z-pz);
+   if(d<bestD){bestD=d;bestP={x:px,z:pz};}
+  }
+  return bestD<1.5?bestP:q;
+ };
+ segA=snapToLine(segA);
+ segB=snapToLine(segB);
 }
 const rdx=segB.x-segA.x,rdz=segB.z-segA.z,roadSegLen=Math.hypot(rdx,rdz);
 if(roadSegLen<6)return blocked("BLOCKED_HALL_ROAD_SPAN");
