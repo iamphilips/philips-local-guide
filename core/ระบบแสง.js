@@ -28,7 +28,9 @@ ballPitSpot:F({side:0,along:.16,clearance:.30,height:.28,aimHeight:.34,step:.22,
  alternatives:F([.20,.40,.50]),positions:F({})}),
 rackSpot:F({glowScale:.42,coneOuter:.56,coneInner:.94,power:148}),
 stallLamp:F({r:.25,alpha:.62,emberColor:0xff4d1a}),
-tones:F([F([0xffe6c2,F([1,.86,.69])]),F([0xfff4de,F([1,.94,.84])]),F([0xf3f7ff,F([.88,.94,1])])])
+tones:F([F([0xffe6c2,F([1,.86,.69])]),F([0xfff4de,F([1,.94,.84])]),F([0xf3f7ff,F([.88,.94,1])])]),
+zincRoof:F({color:0x8e99a4,specular:0x5c6b7a,shininess:22,flatShading:!0}),
+redSign:F({background:"#b91c1c",foreground:"#fff5dc"})
 });
 export const LIGHTING_SHADOWS=F({
 tree:F({

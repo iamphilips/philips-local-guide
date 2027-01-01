@@ -110,7 +110,7 @@ if(!market.areaWalkGraph)for(let s=1.45;s<totalLen-1.45;s+=step){
 
 const vendorCount=finalStalls.length;
 const childCount=ballPit?(3+Math.floor(rngBehav()*3)):0;
-const maxVisitors=(market.areaWalkGraph&&marketId==="thursday_klongthom")?Math.max(8,Math.min(24,Number.isFinite(cfg.visitorPoolMax)?cfg.visitorPoolMax:16)):Math.max(24,Math.min(48,Number.isFinite(cfg.visitorPoolMax)?cfg.visitorPoolMax:38));
+const maxVisitors=(market.areaWalkGraph&&(marketId==="thursday_klongthom"||cfg.layoutMode==="roadside_hall"))?Math.max(8,Math.min(24,Number.isFinite(cfg.visitorPoolMax)?cfg.visitorPoolMax:16)):Math.max(24,Math.min(48,Number.isFinite(cfg.visitorPoolMax)?cfg.visitorPoolMax:38));
 const unregisterZone=registerBalloonZone(market);
 const totalPool=vendorCount+childCount+maxVisitors;
 const pool=humans(THREE,root,cfg.poolName||"ผู้ฅนถนนคนเดิน",totalPool,0,7);
@@ -506,16 +506,52 @@ const _staggerV=(id)=>{if(!cfg.staggerFade)return 1;const t=.12+.24*(id%7)/6,r=.
 const _areaPath=(fromId,toId)=>{if(!areaG||fromId===toId)return[toId];const vis=new Set([fromId]),q=[[fromId]];while(q.length){const path=q.shift(),u=path[path.length-1];for(const v of areaG.nodes[u].adj){if(v===toId)return[...path,v];if(!vis.has(v)){vis.add(v);q.push([...path,v])}}}return[toId]};
 const _areaSpawnGate=()=>{
  if(!areaG||!areaG.gates.length||!free.length)return false;
- const start=Math.floor(rngBehav()*areaG.gates.length);
- let gn=null;
- for(let i=0;i<areaG.gates.length;i++){
-  const n=areaG.nodes[areaG.gates[(start+i)%areaG.gates.length]];
-  if(n.road&&!occupiedBy(null,n.x,n.z,.23)){gn=n;break}
+ let gn=null,intent=null,planGoals=null;
+ if(areaG.hallGraph&&areaG.buildingGates?.length){
+  const sp=areaG.sourcePriority||{road:80,building:20};
+  const roadProb=(sp.road||80)/Math.max(1,(sp.road||80)+(sp.building||20));
+  const fromBuilding=rngBehav()>=roadProb;
+  if(fromBuilding){
+   const bn=areaG.nodes[areaG.buildingGates[0]];
+   if(bn&&!occupiedBy(null,bn.x,bn.z,.23)){
+    gn=bn;
+    const ut=pick(areaG.uturnNodes),aisle=pick(areaG.aisleNodes);
+    intent="building_to_stalls_to_road_to_building";
+    planGoals=[aisle,ut,areaG.gates[1],bn.id];
+   }
+  }
+  if(!gn){
+   const start=Math.floor(rngBehav()*areaG.gates.length);
+   for(let i=0;i<areaG.gates.length;i++){
+    const n=areaG.nodes[areaG.gates[(start+i)%areaG.gates.length]];
+    if(n.road&&!occupiedBy(null,n.x,n.z,.23)){gn=n;break}
+   }
+   if(gn){
+    const rRoll=rngBehav(),bGate=areaG.buildingGates[0],aisle=pick(areaG.aisleNodes),ut=pick(areaG.uturnNodes);
+    if(rRoll<.22){intent="road_to_building";planGoals=[areaG.doorNode,bGate];}
+    else if(rRoll<.52){intent="road_to_stalls_to_building";planGoals=[aisle,areaG.doorNode,bGate];}
+    else if(rRoll<.76){intent="free_exploration";planGoals=[aisle,pick(areaG.aisleNodes)];}
+    else{intent="market_end_to_safe_road_edge_to_market";planGoals=[aisle,ut,pick(areaG.gates),pick(areaG.aisleNodes)];}
+   }
+  }
+ }else{
+  const start=Math.floor(rngBehav()*areaG.gates.length);
+  for(let i=0;i<areaG.gates.length;i++){
+   const n=areaG.nodes[areaG.gates[(start+i)%areaG.gates.length]];
+   if(n.road&&!occupiedBy(null,n.x,n.z,.23)){gn=n;break}
+  }
  }
  if(!gn)return false;
- const inner=areaG.nodes.filter(x=>!x.road&&x.tag!=="gate_left"&&x.tag!=="gate_right"&&x.adj.length);
- if(!inner.length)return false;
- const tgt=pick(inner),path=_areaPath(gn.id,tgt.id).slice(1);
+ let path;
+ if(planGoals&&planGoals.length){
+  const firstTgt=planGoals.shift();
+  path=_areaPath(gn.id,firstTgt).slice(1);
+ }else{
+  const inner=areaG.nodes.filter(x=>!x.road&&x.tag!=="gate_left"&&x.tag!=="gate_right"&&x.adj.length);
+  if(!inner.length)return false;
+  const tgt=pick(inner);
+  path=_areaPath(gn.id,tgt.id).slice(1);
+ }
  if(!path.length||!gn.adj.includes(path[0]))return false;
  const v=free.pop(),toward=areaG.nodes[path[0]];
  clearStop(v);v.checkedNode=-1;
@@ -523,6 +559,7 @@ const _areaSpawnGate=()=>{
  v.gateState="FADE_IN_WHILE_WALKING";v.turning=false;v.stuckT=v.leg=v.sit=0;
  v.gait=rngBehav()*6.28;v.walkSpd=.29+rngBehav()*.11;v.speed=v.walkSpd;
  v.aNode=gn.id;v.aPath=path;v.aStopT=0;v.aTrips=1;v.aExiting=false;v.aFadeIn=0;
+ v.hallIntent=intent;v.hallGoals=planGoals||null;v.hallSource=gn.isBuilding?"building":"road";
  v.x=gn.x;v.z=gn.z;v.y=Number.isFinite(gn.y)?gn.y:groundY(v.x,v.z);
  v.yaw=Math.atan2(toward.x-gn.x,toward.z-gn.z);v.ag.heading=v.yaw;v.alpha=0;
  v.ag.pos.set(v.x,v.y,v.z);snapshotActor(v);v._spawnEpoch=stepEpoch;ordered.push(v);return true;
@@ -657,8 +694,19 @@ const _areaStep=(v,dt,opening)=>{
  if(v.aStopT>0){v.aStopT-=dt;v.speed=0;return}
  if(!v.aPath.length){
   v.checkedNode=-1;
-  if(g.gates.length&&(!opening||v.aTrips>=3+Math.floor(rngBehav()*4))){
-   const gId=pick(g.gates);
+  if(g.hallGraph&&opening&&Array.isArray(v.hallGoals)&&v.hallGoals.length){
+   while(v.hallGoals.length&&v.hallGoals[0]===v.aNode)v.hallGoals.shift();
+   if(v.hallGoals.length){
+    const nextTgt=v.hallGoals.shift();
+    v.aPath=_areaPath(v.aNode,nextTgt).slice(1);v.aTrips++;v.aExiting=!v.hallGoals.length&&(g.buildingGates?.includes(nextTgt)||g.gates.includes(nextTgt));
+   }else if(g.buildingGates?.includes(v.aNode)||g.gates.includes(v.aNode)){v._commitRelease=!0;return}
+   if(!v.aPath.length){v.aStopT=.25;v.speed=0;return}
+  }else if(g.hallGraph&&(!opening||(v.hallIntent==="road_to_building"||v.hallIntent==="road_to_stalls_to_building"||v.hallIntent==="building_to_stalls_to_road_to_building")&&g.buildingGates?.includes(v.aNode))){
+   if(g.buildingGates?.includes(v.aNode)||g.gates.includes(v.aNode)){v._commitRelease=!0;return}
+   const exitId=pick(g.gates);
+   v.aPath=_areaPath(v.aNode,exitId).slice(1);v.aExiting=true;
+  }else if(g.gates.length&&(!opening||v.aTrips>=3+Math.floor(rngBehav()*4))){
+   const gId=g.hallGraph&&rngBehav()<.25&&g.buildingGates?.length?g.buildingGates[0]:pick(g.gates);
    if(v.aNode===gId){v._commitRelease=!0;return}
    v.aPath=_areaPath(v.aNode,gId).slice(1);v.aExiting=true;
   }else{
@@ -1507,7 +1555,7 @@ function update(dtRaw,lightParam,modeArg,camArg,token){
  metrics.catchUpDebtSec=0;
  const dt=lastSubDt;
  root.userData.marketRenderRate=progress===0&&!isOpen?0:inView?rates.market[progress<1?0:lodTier]:rates.marketHidden;
- market.applyVisualState(openAlpha,centralGain,lodTier,simTime);
+ market.applyVisualState(openAlpha,centralGain,lodTier,simTime,mode);
  if(!activeMarket){
   pool.reset();pool.end();
   return;
@@ -1600,7 +1648,7 @@ prev.removeFromParent();
 }
 
 /* ท่าเรือยังไม่พร้อมเมื่อโหลดโมดูลครั้งแรก รอรอบอัปเดตเดิมหลังระบบเรือสร้างท่า */
-if(cfg.layoutMode!=="inland_street"&&p.marketSurface&&!p.marketSurface()?.ports?.length){
+if(cfg.layoutMode!=="inland_street"&&cfg.layoutMode!=="roadside_hall"&&p.marketSurface&&!p.marketSurface()?.ports?.length){
  let instance=null;
  const local={...p,updaters:[]};
  return {update(dt,light,mode,cam){
