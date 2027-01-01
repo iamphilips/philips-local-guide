@@ -78,7 +78,7 @@ export function createBalloons(T,map,clock,camera,canvas,controls,sound){
  function detach(p){
   if(p.owner){p.owner.balloon=null;p.owner.onRelease=null;p.look.spent=true;p.look.opacity=0;p.look=null;p.owner=null}
  }
- const zones=[],trees=new Map;
+ const zones=[],trees=new Map,covers=new Map;
  // จัดกลุ่มกรอบพุ่มและลำต้นก่อนตัดวัตถุตามมุมมอง โดยไม่แตะเมทริกซ์ต้นฉบับ
  const cell=(x,z)=>Math.floor(x/2)+4096*Math.floor(z/2);
  let indexed=false;
@@ -102,10 +102,68 @@ export function createBalloons(T,map,clock,camera,canvas,controls,sound){
    }
   }
  }
+ // ใช้ดัชนีช่องเดิม เก็บเฉพาะแนวหลังคาในช่องนั้น ไม่ไล่ตรวจเมชทั้งฉาก
+ function indexCover(m,o,keys){
+  const rx=Math.abs(o.rx)*o.hw+Math.abs(o.tx)*o.hl+.2;
+  const rz=Math.abs(o.rz)*o.hw+Math.abs(o.tz)*o.hl+.2;
+  for(let ix=Math.floor((o.x-rx)/2);ix<=Math.floor((o.x+rx)/2);ix++)
+   for(let iz=Math.floor((o.z-rz)/2);iz<=Math.floor((o.z+rz)/2);iz++){
+    const key=ix+4096*iz;
+    let list=covers.get(key);if(!list)covers.set(key,list=[]);
+    list.push({m,o});keys.add(key);
+   }
+ }
+ function covered(x,z,bottom,pad){
+  const list=covers.get(cell(x,z));
+  if(list)for(const {m,o} of list){
+   if(bottom>o.top||m.root.visible===false||o.period&&o.period!==m.coverPeriod)continue;
+   const dx=x-o.x,dz=z-o.z;
+   if(Math.abs(dx*o.rx+dz*o.rz)<=o.hw+pad&&Math.abs(dx*o.tx+dz*o.tz)<=o.hl+pad)return true;
+  }
+  return false;
+ }
+ // ใช้รูปแปลงอาคารกลาง ตรวจเฉพาะช่องของผู้ถือและสร้างดัชนีใหม่เมื่อ Core เปลี่ยนชุดข้อมูล
+ const buildings=new Map;
+ let indexedAreas=null;
+ function insideBuilding(x,z){
+  if(!map.detailInside||!map.detailAreas)return false;
+  if(indexedAreas!==map.detailAreas){
+   indexedAreas=map.detailAreas;buildings.clear();
+   for(const a of indexedAreas){
+    if(!a.p?.building||a.p.building==="no")continue;
+    for(let i=Math.floor(a.minX/2);i<=Math.floor(a.maxX/2);i++)
+     for(let j=Math.floor(a.minZ/2);j<=Math.floor(a.maxZ/2);j++){
+      const k=i+4096*j;
+      let row=buildings.get(k);if(!row)buildings.set(k,row=[]);
+      row.push(a);
+     }
+   }
+  }
+  const row=buildings.get(cell(x,z));
+  if(row)for(const a of row)if(map.detailInside(a,x,z))return true;
+  return false;
+ }
+ // ใช้เมชหลังคาพาหนะที่ผู้ถืออยู่จริง
+ const local=new T.Vector3,inv=new T.Matrix4;
+ function sheltered(p,ag){
+  const foot=ag.pos,pad=.1*p.scale;
+  if(covered(p.x,p.z,p.y-.35*p.scale,pad)||foot&&covered(foot.x,foot.z,foot.y,pad))return true;
+  if(insideBuilding(p.x,p.z)||foot&&insideBuilding(foot.x,foot.z))return true;
+  const roof=ag.group?.g?.userData?.roof;
+  if(roof?.geometry){
+   if(!roof.geometry.boundingBox)roof.geometry.computeBoundingBox();
+   const box=roof.geometry.boundingBox;
+   roof.updateWorldMatrix(true,false);
+   local.set(p.x,p.y-.35*p.scale,p.z).applyMatrix4(inv.copy(roof.matrixWorld).invert());
+   if(local.y<=box.max.y&&local.x>=box.min.x&&local.x<=box.max.x&&local.z>=box.min.z&&local.z<=box.max.z)return true;
+  }
+  return false;
+ }
  function freeSky(p,dx,dy,dz){
   const length=Math.max(1,Math.ceil(Math.hypot(dx,dz)/.095));
   for(let j=0;j<=length;j++){
    const f=j/length,x=p.x+f*dx,z=p.z+f*dz;
+   if(covered(x,z,p.y-.35*p.scale,.1*p.scale)||insideBuilding(x,z))return false;
    const col=trees.get(cell(x,z));
    if(col)for(let k=0;k<col.length;k+=6){
     if(x>=col[k]&&x<=col[k+3]&&z>=col[k+2]&&z<=col[k+5]&&p.y+dy>=col[k+1]&&p.y-p.scale*.35<=col[k+4])return false;
@@ -126,7 +184,16 @@ export function createBalloons(T,map,clock,camera,canvas,controls,sound){
  function register(m){
   if(!m)return;
   indexTrees();zones.push(m);
-  return ()=>{const i=zones.indexOf(m);if(i>=0)zones.splice(i,1)}
+  const keys=new Set;
+  for(const o of m.balloonCovers||[])indexCover(m,o,keys);
+  return ()=>{
+   const i=zones.indexOf(m);if(i<0)return;
+   zones.splice(i,1);
+   for(const k of keys){
+    const list=covers.get(k).filter(entry=>entry.m!==m);
+    if(list.length)covers.set(k,list);else covers.delete(k);
+   }
+  }
  }
  // ตรวจระยะใกล้สุดของเส้นกวาดในกรอบเคลื่อนที่สัมพัทธ์
  function swept(x,y,z,dx,dy,dz,r){
@@ -177,6 +244,8 @@ export function createBalloons(T,map,clock,camera,canvas,controls,sound){
     if(!ag.active||ag.gen!==p.gen){retire(i);continue}
     if(ag.visible===false&&!ag.pos){p.valid=false;continue}
     if(!p.valid)continue;
+    // เก็บลูกเดิมไว้กับเจ้าของ งดแสดงและปล่อยในอาคาร แม้ผ่านเวลานัดระหว่างพักแท็บ
+    if(sheltered(p,ag))continue;
     if(now>=p.due&&now>=p.check){
      p.mode="READY";p.check=now+.25;
      if(!ag.busy&&!ag.item&&!ag.queue&&!ag.slot&&!ag.client&&!ag.sit&&p.alpha>.99&&clear(p,0,2,0)){
@@ -185,6 +254,8 @@ export function createBalloons(T,map,clock,camera,canvas,controls,sound){
     }
    }
    if(p.mode==="FLYING"){
+    // หลังคาอาจเปลี่ยนชุดระหว่างเปลี่ยนช่วงเวลา
+    if(covered(p.x,p.z,p.y-.35*p.scale,.1*p.scale)){retire(i);continue}
     const t=now-p.start,blend=1-Math.exp(-2.2*dt);
     const vx=.08+.045*Math.cos(.72*t+p.phase),vz=.055*Math.sin(.6*t+p.phase)+.025;
     p.vx+=(vx-p.vx)*blend;p.vz+=(vz-p.vz)*blend;p.vy+=(.20-p.vy)*blend;
@@ -280,7 +351,7 @@ export function createBalloons(T,map,clock,camera,canvas,controls,sound){
  function dispose(){
   for(const b of all){b.mesh.removeFromParent();b.mesh.geometry.dispose();b.mesh.dispose()}
   for(const p of live)if(p.owner?.balloon===p){p.owner.balloon=null;p.owner.onRelease=null}
-  trees.clear();bodyMaterial.dispose();live.length=fx.length=zones.length=0;if(active===api)active=null;
+  buildings.clear();indexedAreas=null;covers.clear();trees.clear();bodyMaterial.dispose();live.length=fx.length=zones.length=0;if(active===api)active=null;
  }
  const api={time:()=>clock.seconds,attach,update,register,pick,pop,dispose,stats,live,fx};active=api;return api;
 }

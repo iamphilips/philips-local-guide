@@ -2066,8 +2066,17 @@ for(let k=-1;k<=1;k++)pushLocal(unitBox,ox,oy,oz,cs,sn,yaw,tx,ty+.028,k*.26*td,.
 };
 /* สร้างโครงสร้างร้านค้า 6 แบบ พร้อมโคมไฟ/หลอดไฟที่ยึดติดกับโครงสร้างจริง */
 stretch=depth;
+// ระยะโครงป้ายและชายคาอ้างจากผังเดียวกับเมชหลังคาและไฟ
+const facade=hallSpec?{
+ width:hallSpec.frontWidth-.24,aspect:4.4,
+ front:hallSpec.sFrontStart-.14,back:hallSpec.sMainStart+.02,signS:hallSpec.sFrontStart-.18,
+ bottom:hallSpec.frontEaveH+.01,halfT:.012,spots:3
+}:null;
+if(facade)facade.height=+(facade.width/facade.aspect).toFixed(4);
 const hallPeriodBufs=hallSpec?{morning:null,golden:null,night:null}:null;
-const _emitStallLoop=(stList)=>{
+// ส่งเฉพาะแนวคลุมจริงให้ Core ลูกโป่ง แยกจากสิ่งกีดขวางของผู้เดิน
+const balloonCovers=[];
+const _emitStallLoop=(stList,period=null)=>{
 for(const st of stList){
 tone=pick(rngTone,tones);
 const offsets=[-.21,-.12,0,.12,.21];
@@ -2082,6 +2091,10 @@ const ox=st.x,oy=st.y,oz=st.z,yaw=st.yaw,cs=Math.cos(yaw),sn=Math.sin(yaw);
 const faceDir=-st.side;
 const W=st.row==="center"?.41:.44,D=st.row==="center"?.42:.43;
 const hw=.5*W,hd=.5*D;
+const canopy=(offset,halfW,halfD,top)=>balloonCovers.push({
+ x:ox+offset*cs,z:oz-offset*sn,rx:cs,rz:-sn,tx:sn,tz:cs,
+ hw:halfW,hl:halfD*stretch,top:oy+top,period
+});
 let vendorSeated=!1,vendorLocalX=-faceDir*.14,vendorLocalZ=(rngBehav()-.5)*.08;
 if(st.struct==="tent"){
 /* คืนสัดส่วนและรูปทรงเต็นท์ผ้าใบรุ่นแรก (ขาบาง 4 มุม คานบน 4 ด้าน หลังคาปิรามิดหลากสี + ชายผ้าใบ โต๊ะขาโปร่ง 4 ขา) */
@@ -2093,7 +2106,7 @@ pushLocal(unitBox,ox,oy,oz,cs,sn,yaw,0,H,.02-hd,W-.02,.018,.018,0x475359);
 pushLocal(unitBox,ox,oy,oz,cs,sn,yaw,hw-.02,H,0,.018,.018,D-.02,0x475359);
 pushLocal(unitBox,ox,oy,oz,cs,sn,yaw,.02-hw,H,0,.018,.018,D-.02,0x475359);
 pushLocal(unitBox,ox,oy,oz,cs,sn,yaw,0,H,0,W-.04,.014,.014,0x334155);
-st.coverH=H+roofH;
+st.coverH=H+roofH;canopy(0,hw,hd,st.coverH);
 const apex=xform(ox,oy,oz,cs,sn,0,H+roofH,0);
 const crn=[xform(ox,oy,oz,cs,sn,-hw,H,-hd),xform(ox,oy,oz,cs,sn,hw,H,-hd),xform(ox,oy,oz,cs,sn,hw,H,hd),xform(ox,oy,oz,cs,sn,-hw,H,hd)];
 for(let k=0;k<4;k++){
@@ -2134,6 +2147,7 @@ const pBaseDy=groundY(pWorld[0],pWorld[2])-oy;
 pushLocal(unitCyl,ox,oy,oz,cs,sn,yaw,poleX,pBaseDy+.016,poleZ,.068,.032,.068,0x334155);
 pushLocal(unitCyl,ox,oy,oz,cs,sn,yaw,poleX,pBaseDy+.5*(H+.10-pBaseDy),poleZ,.020,H+.10-pBaseDy,.020,0x475359);
 const apex=xform(ox,oy,oz,cs,sn,poleX,H+.10,poleZ);
+canopy(poleX,rad,rad,apex[1]-oy);
 for(let k=0;k<8;k++){
 const a0=k*Math.PI/4,a1=(k+1)*Math.PI/4;
 const p0=xform(ox,oy,oz,cs,sn,poleX+Math.cos(a0)*rad,H,poleZ+Math.sin(a0)*rad);
@@ -2186,7 +2200,9 @@ if(support>0)pushLocal(unitBox,ox,wy,oz,cs,sn,yaw,0,r+support*.5,sz,.022,support
 pushLocal(unitCyl,ox,wy,oz,cs,sn,yaw,0,r,sz,r*2,.028,r*2,0x18181b,0,.5*Math.PI);
 }
 pushLocal(unitBox,ox,oy,oz,cs,sn,yaw,0,.21,.22,.18,.016,.016,0x475569);
-pushLocal(unitBox,ox,oy,oz,cs,sn,yaw,0,.38,0,.26,.016,.38,pick(rngColor,SOLID_TENTS));
+const cartRoof={y:.38,w:.26,h:.016,d:.38};
+pushLocal(unitBox,ox,oy,oz,cs,sn,yaw,0,cartRoof.y,0,cartRoof.w,cartRoof.h,cartRoof.d,pick(rngColor,SOLID_TENTS));
+canopy(0,cartRoof.w*.5,cartRoof.d*.5,cartRoof.y+cartRoof.h*.5);
 for(const sx of[-.10,.10])for(const sz of[-.16,.16])pushLocal(unitBox,ox,oy,oz,cs,sn,yaw,sx,.29,sz,.014,.18,.014,0x475569);
 addMerchandise(st,ox,oy,oz,cs,sn,yaw,0,.21,.20,.32);
 pushLocal(unitBox,ox,oy,oz,cs,sn,yaw,faceDir*.08,.365,0,.008,.03,.008,0x111827,0,0,cablePos,cableCol);
@@ -2200,7 +2216,7 @@ pushLocal(unitIco,ox,oy,oz,cs,sn,yaw,faceDir*.065,.345,0,.028,.030,.028,WARM_BUL
 }
 const vp=xform(ox,oy,oz,cs,sn,vendorLocalX,0,vendorLocalZ);
 const footY=groundY(vp[0],vp[2]),seatTopWorld=vendorSeated?footY+.077:null;
-marketFixtures.push({id:st.stallId+"_lamp",x:lamp.x,y:lamp.y,z:lamp.z,r:_LM.stallLamp.r,alpha:_LM.stallLamp.alpha,tint:tone[1]});
+marketFixtures.push({id:st.stallId+"_lamp",period,x:lamp.x,y:lamp.y,z:lamp.z,r:_LM.stallLamp.r,alpha:_LM.stallLamp.alpha,tint:tone[1]});
 vendorSpots.push({x:vp[0],y:footY,seatTopWorld,z:vp[2],yaw:yaw+(faceDir>0?.5*Math.PI:-.5*Math.PI),isBBQ:st.product==="grilled",seated:vendorSeated,stall:st});
 const sp=xform(ox,oy,oz,cs,sn,faceDir*(hw+.17),0,0);
 shopSpots.push({x:sp[0],z:sp[2],faceYaw:yaw+(faceDir>0?-.5*Math.PI:.5*Math.PI)});
@@ -2210,11 +2226,10 @@ shopSpots.push({x:sp[0],z:sp[2],faceYaw:yaw+(faceDir>0?-.5*Math.PI:.5*Math.PI)})
 };
 if(hallSpec){
  /* สร้างชุดเมช 3 ช่วงเวลา (morning/golden/night) ครั้งเดียวจากแม่แบบร้านกลางเดิม ผังและ slotId คงที่ */
- const _savedRngColor=rngColor;
  for(const per of ["morning","golden","night"]){
   solidPos=[];solidCol=[];cablePos=[];cableCol=[];bulbPos=[];bulbCol=[];coarsePos=[];coarseCol=[];
   for(const st of finalStalls){st.struct=st.periodStructs[per];}
-  _emitStallLoop(finalStalls);
+  _emitStallLoop(finalStalls,per);
   hallPeriodBufs[per]={solidPos,solidCol,cablePos,cableCol,bulbPos,bulbCol,coarsePos,coarseCol};
  }
  for(const st of finalStalls){st.struct=st.periodStructs.morning;}
@@ -2274,7 +2289,7 @@ if(hallSpec){
  }
  hQuad(pA0,bY+hs.frontWallH-.04,hs.sMainStart-.01,pA1,bY+hs.frontWallH-.04,hs.sMainStart-.01,pA1,bY+hs.frontWallH+.01,hs.sMainStart-.01,pA0,bY+hs.frontWallH+.01,hs.sMainStart-.01,redFrame);
  /* ขอบชายคาหน้าสีฟ้าอมเขียวใต้แนวหลังคาหน้า */
- hQuad(fA0-.05,bY+hs.frontEaveH-.04,hs.sFrontStart-.14,fA1+.05,bY+hs.frontEaveH-.04,hs.sFrontStart-.14,fA1+.05,bY+hs.frontEaveH,hs.sFrontStart-.14,fA0-.05,bY+hs.frontEaveH,hs.sFrontStart-.14,trimTeal);
+ hQuad(fA0-.05,bY+hs.frontEaveH-.04,facade.front,fA1+.05,bY+hs.frontEaveH-.04,facade.front,fA1+.05,bY+hs.frontEaveH,facade.front,fA0-.05,bY+hs.frontEaveH,facade.front,trimTeal);
  /* S4: กรอบช่องเปิดด้านหลังอาคารหลักสีแดง (สูง 0.68u เปิดเพื่อการมองเห็นเท่านั้น ผนัง collision ด้านหลังยังคงปิดเต็มแนว) */
  const rOpenH=hs.rearOpenH||hs.frontWallH;
  const hallLight=(a,y,s,i)=>{
@@ -2283,8 +2298,48 @@ if(hallSpec){
  };
  let li=0;
  for(const a of[mA0,mA1])for(const o of hs.sideWindows?.openings||[])hallLight(a,(hs.sideWindows.bottomU+hs.sideWindows.topU)*.5,(o.s0+o.s1)*.5,li++);
- if(rearOpen)hallLight(hs.bldgCenterA,rOpenH*.65,hs.sMainBack,li++);
- hallLight(hs.bldgCenterA,hs.frontWallH*.70,hs.sFrontStart,li++);
+ // รวมโครง โคมและเลนส์ในแบตช์เดิมทั้งระยะใกล้และไกล งดจุดแสงกลางประตู
+ const A=hs.bldgCenterA,F=facade,angle=Math.atan2(hs.esx,hs.esz),steel=_LM.spotlight.poleColor;
+ const part=(a,y,s,w,h,d,c,tilt=0,lit=false,geo=unitBox,roll=0)=>{
+  const pt=hPt(a,bY+y,s);
+  pushGeo(geo,...pt,w,h,d,c,angle,tilt,roll,lit?bulbPos:solidPos,lit?bulbCol:solidCol);
+  return pt;
+ };
+ const light=(id,pt,opt,tint)=>marketFixtures.push({id:marketId+"_"+id,aperture:true,
+  x:pt[0],y:pt[1],z:pt[2],r:opt.r,alpha:opt.alpha,tint});
+ const slope=Math.atan2(hs.frontBackH-hs.frontEaveH,F.back-F.front);
+ const tubeLen=hs.pitch*.85,white=tones[tones.length-1];
+ for(const side of [-1,1]){
+  const a=A+side*hs.frontWidth*.25;
+  for(let i=0;i<3;i++){
+   const s=hs.sFrontStart+hs.frontDepth*(i+.5)/3;
+   const y=hs.frontEaveH+(s-F.front)*Math.tan(slope);
+   part(a,y-.009,s,tubeLen+.035,.02,.058,steel,-slope);
+   const pt=part(a,y-.029,s,tubeLen,.026,.026,white[0],0,true,unitCyl,Math.PI/2);
+   light("tube_front_"+side+"_"+i,pt,_LM.stallLamp,white[1]);
+  }
+  const aBack=A+side*hs.mainWidth*.25,yBack=hs.mainEaveH-.042;
+  part(aBack,yBack,hs.sMainBack+.011,tubeLen+.035,.058,.024,steel);
+  const pt=part(aBack,yBack,hs.sMainBack+.033,tubeLen,.026,.026,white[0],0,true,unitCyl,Math.PI/2);
+  light("tube_rear_"+side,pt,_LM.stallLamp,white[1]);
+  // เหล็กตั้งขนาบแผ่นป้าย เชื่อมคานรับใต้ชายคาและแขนยึดเฉียงกลับเข้าตัวอาคาร
+  const post=A+side*(F.width*.5+.012),base=hs.frontWallH-.018;
+  part(post,(base+F.bottom+F.height)*.5,F.signS,.028,F.bottom+F.height-base,.038,steel);
+  part(post,base,(hs.sFrontStart+F.signS)*.5,.034,.03,hs.sFrontStart-F.signS+.02,steel);
+  const run=F.front-F.signS+hs.pitch*.25,baseY=hs.frontEaveH+hs.pitch*.25*Math.tan(slope);
+  const rise=F.bottom+F.height*.48-baseY;
+  part(post,baseY+rise*.5,F.signS+run*.5,.019,.019,Math.hypot(rise,run),steel,Math.atan2(rise,run));
+ }
+ for(const y of [F.bottom-.01,F.bottom+F.height+.01])part(A,y,F.signS,F.width+.052,.024,.038,steel);
+ // ก้านยื่นออกจากคานล่าง หน้าเลนส์หันขึ้นหากึ่งกลางป้าย
+ for(let i=0;i<F.spots;i++){
+  const a=A+F.width*((i+.5)/F.spots-.5),reach=F.height*.44,y=F.bottom-.023;
+  const tilt=-Math.atan2(F.bottom+F.height*.5-y,reach);
+  part(a,y,F.signS-reach*.5,.017,.022,reach,steel);
+  part(a,y,F.signS-reach,.106,.058,.058,_LM.spotlight.housingColor,tilt);
+  const pt=part(a,y-.031*Math.sin(tilt),F.signS-reach+.031*Math.cos(tilt),.088,.044,.008,_LM.spotlight.lensColor,tilt,true);
+  light("sign_spot_"+i,pt,_LM.spotlight,_LM.spotlight.tint);
+ }
  const rearFrame=_LM.zincRoof.color;
  if(rearOpen){
   for(const colA of[pA0-.02,pA1+.02]){
@@ -2395,14 +2450,19 @@ function roundedHouse(far){
  }
  // ท่อหน้าตัดรีไล่ความพองตามเส้นโค้ง ทั้งสองปลายฝังในเบาะมุม
  function tube(path,color,n=slices){
-  let last=null;
+  let last=null,prevX=1,prevZ=0;
   for(let i=0;i<=n;i++){
    const t=i/n,[x,y,z,r]=path(t),a=path(Math.max(0,t-.002)),b=path(Math.min(1,t+.002));
-   const dx=b[0]-a[0],dy=b[1]-a[1],dz=b[2]-a[2],len=Math.hypot(dx,dy,dz)||1;
-   const h=Math.hypot(dx,dz)||1,ux=dz/h,uz=-dx/h,row=[];
+   const dx=b[0]-a[0],dy=b[1]-a[1],dz=b[2]-a[2],len=Math.hypot(dx,dy,dz);
+   // แนวตั้งใช้แกนขวางเดิม แล้วหาแกนที่สองด้วยผลคูณเวกเตอร์ รัศมีจึงคงเดิมแม้ระยะฉายเป็นศูนย์
+   const h=Math.hypot(dx,dz),vertical=h<=len*1e-8,row=[];
+   let ux=vertical?prevX:dz/h,uz=vertical?prevZ:-dx/h;
+   if(last&&ux*prevX+uz*prevZ<0){ux=-ux;uz=-uz}
+   prevX=ux;prevZ=uz;
+   const vx=len?dy*uz/len:uz,vy=len?(dz*ux-dx*uz)/len:0,vz=len?-dy*ux/len:-ux;
    for(let j=0;j<around;j++){
     const ang=j*2*Math.PI/around,u=r*Math.cos(ang),v=r*Math.sin(ang);
-    row.push([x+ux*u-dx*dy*v/(h*len),y+h*v/len,z+uz*u-dz*dy*v/(h*len)]);
+    row.push([x+ux*u+vx*v,y+vy*v,z+uz*u+vz*v]);
    }
    if(last)for(let j=0;j<around;j++){
     const k=(j+1)%around;
@@ -2961,6 +3021,11 @@ if(hallSpec&&hallPeriodBufs){
  const fA0=hs.bldgCenterA-.5*hs.frontWidth,fA1=hs.bldgCenterA+.5*hs.frontWidth;
  const mA0=hs.bldgCenterA-.5*hs.mainWidth,mA1=hs.bldgCenterA+.5*hs.mainWidth;
  const pA0=hs.bldgCenterA-hs.portalHalfW,pA1=hs.bldgCenterA+hs.portalHalfW;
+ const roofCover=(halfW,start,end,height)=>{
+  const c=hs.toW(hs.bldgCenterA,(start+end)*.5);
+  balloonCovers.push({x:c.x,z:c.z,rx:hs.etx,rz:hs.etz,tx:hs.esx,tz:hs.esz,
+   hw:halfW,hl:(end-start)*.5,top:bY+height});
+ };
  const rPos=[];
  const rPt=(a,y,s)=>{const w=hs.toW(a,s);return[w.x,bY+y,w.z];};
  const rTri=(a0,y0,s0,a1,y1,s1,a2,y2,s2)=>{
@@ -2974,7 +3039,9 @@ if(hallSpec&&hallPeriodBufs){
  /* 1. อาคารส่วนหน้า (1:1): ผนังข้างเมทัลชีต (เปิดหน้าโล่ง) + หลังคาเมทัลลิกเตี้ยลาดตื้นเชื่อมเข้าอาคารหลัก */
  rQuad(fA0,0,hs.sFrontStart,fA0,0,hs.sMainStart,fA0,hs.frontBackH,hs.sMainStart,fA0,hs.frontEaveH,hs.sFrontStart);
  rQuad(fA1,0,hs.sFrontStart,fA1,0,hs.sMainStart,fA1,hs.frontBackH,hs.sMainStart,fA1,hs.frontEaveH,hs.sFrontStart);
- rQuad(fA0-.06,hs.frontEaveH,hs.sFrontStart-.14,fA1+.06,hs.frontEaveH,hs.sFrontStart-.14,fA1+.06,hs.frontBackH,hs.sMainStart+.02,fA0-.06,hs.frontBackH,hs.sMainStart+.02);
+ const frontHalf=hs.frontWidth*.5+.06,leftA=hs.bldgCenterA-frontHalf,rightA=hs.bldgCenterA+frontHalf;
+ rQuad(leftA,hs.frontEaveH,facade.front,rightA,hs.frontEaveH,facade.front,rightA,hs.frontBackH,facade.back,leftA,hs.frontBackH,facade.back);
+ roofCover(frontHalf,facade.front,facade.back,hs.frontBackH);
  /* 2. อาคารหลัก (3:4): ผนังเมทัลชีตข้าง-หลัง-ปีกเชื่อม + แม่แบบช่องหน้าต่าง S5 (แถบผนัง 4 ส่วน + กรอบนอก 0.03u) + หลังคาจั่วสูง */
  const emitHallWindowedWall=(wallA,outSign)=>{
   const w=hs.sideWindows;
@@ -3026,9 +3093,10 @@ if(hallSpec&&hallPeriodBufs){
  const tb=hs.roofTurbine;
  const roofHalf=hs.mainWidth*.5+.08,roofRise=hs.mainRidgeH-hs.mainEaveH+.02;
  const roofY=a=>hs.mainRidgeH-roofRise*Math.abs(a-hs.bldgCenterA)/roofHalf;
+ const s0=hs.sMainStart-.06,s1=hs.sMainBack+.08;
+ roofCover(roofHalf,s0,s1,hs.mainRidgeH);
  for(const side of[-1,1]){
   const left=side<0?mA0-.08:hs.bldgCenterA,right=side<0?hs.bldgCenterA:mA1+.08;
-  const s0=hs.sMainStart-.06,s1=hs.sMainBack+.08;
   const vents=(tb?.placements||[]).filter(v=>Math.sign(v.centerA-hs.bldgCenterA)===side);
   const hole=tb?tb.baseRadiusU*.65:0;
   const ac=[left,right,...vents.flatMap(v=>[v.centerA-hole,v.centerA+hole])].sort((a,b)=>a-b).filter((v,i,a)=>i===0||v-a[i-1]>1e-7);
@@ -3099,7 +3167,7 @@ if(hallSpec&&hallPeriodBufs){
  }
  /* ป้ายหน้าอาคาร: วัดขนาดข้อความทั้ง 2 บรรทัดด้วยฟอนต์กลางจริง (.map-title-main/.map-title-sub) วางด้านหน้าชายคาและคานโดยไม่ถูกตัดแหว่งและไม่ใช้ renderOrder hack */
  const scCfg=cfg.sign||{th:"ตลาดสดเชียงแสน",en:"Chiang Saen Fresh Market",fontMain:".map-title-main",fontSub:".map-title-sub"};
- let signTex=null,signAspect=4.4;
+ let signTex=null;
  if(typeof document!=="undefined"&&typeof getComputedStyle==="function"){
   const cv=document.createElement("canvas");cv.width=1024;cv.height=232;
   const cx2=cv.getContext("2d");
@@ -3132,21 +3200,31 @@ if(hallSpec&&hallPeriodBufs){
    document.fonts?.ready?.then(drawSign).catch(()=>{});
   }
  }
- const signW3=hs.frontWidth-.24,signH3=+(signW3/signAspect).toFixed(4);
+ const signW3=facade.width,signH3=facade.height;
  // ใช้ผิวคนละด้านในเมชเดียว กลับ UV ด้านหลังให้ตัวหนังสืออ่านได้ตามปกติ
  const sGeo=new THREE.BufferGeometry(),w=signW3*.5,h=signH3*.5;
- const face=[-w,h,0,w,h,0,-w,-h,0,w,-h,0];
- sGeo.setAttribute("position",new THREE.Float32BufferAttribute([...face,...face],3));
+ const face=z=>[-w,h,z,w,h,z,-w,-h,z,w,-h,z];
+ sGeo.setAttribute("position",new THREE.Float32BufferAttribute([...face(facade.halfT),...face(-facade.halfT)],3));
  sGeo.setAttribute("uv",new THREE.Float32BufferAttribute([0,1,1,1,0,0,1,0,1,1,0,1,1,0,0,0],2));
  sGeo.setIndex([0,2,1,2,3,1,4,5,6,6,5,7]);
  ownedGeos.push(sGeo);
  hallSignMat=new THREE.MeshBasicMaterial(signTex?{map:signTex,transparent:!0,opacity:0,depthTest:!0}:{color:_LM.redSign.background,transparent:!0,opacity:0,depthTest:!0});
+ // ส่องเฉพาะผิวป้ายด้านหน้า ใช้ความสว่างกลางเดียวกับโคมตลาด
+ if(signTex)hallSignMat.onBeforeCompile=sh=>{
+  sh.uniforms.marketLamp=lampGain;
+  sh.vertexShader="varying float signFront;\n"+sh.vertexShader.replace("#include <begin_vertex>","#include <begin_vertex>\n signFront=step(0.,position.z);");
+  sh.fragmentShader="uniform float marketLamp; varying float signFront;\n"+sh.fragmentShader.replace("#include <opaque_fragment>",`
+   float u=fract(vMapUv.x*${facade.spots.toFixed(1)})-.5;
+   float pool=(1.-smoothstep(.04,.49,abs(u)/(.56+vMapUv.y)))*(1.-smoothstep(.0,1.18,vMapUv.y));
+   outgoingLight+=marketLamp*signFront*pool*(.46*outgoingLight+.055*vec3(${_LM.spotlight.tint.join(",")}));
+   #include <opaque_fragment>`);
+ };
  ownedMats.push(hallSignMat);
  hallSignMesh=new THREE.Mesh(sGeo,hallSignMat);
  hallSignMesh.name="market-hall-sign";
  /* วางป้ายพ้นแนวชายคาหน้า (sFrontStart - 0.14) ออกมาด้านหน้าชัดเจนที่ sFrontStart - 0.18 ไม่ซ้อนทับหลังคาหรือคาน */
- const signW=hs.toW(hs.bldgCenterA,hs.sFrontStart-.18);
- hallSignMesh.position.set(signW.x,bY+hs.frontEaveH+.5*signH3+.01,signW.z);
+ const signW=hs.toW(hs.bldgCenterA,facade.signS);
+ hallSignMesh.position.set(signW.x,bY+facade.bottom+.5*signH3,signW.z);
  hallSignMesh.rotation.y=Math.atan2(-hs.esx,-hs.esz);
  ownedMeshes.add(hallSignMesh);
  root.add(hallSignMesh);
@@ -3295,7 +3373,12 @@ return m;
 const glowNearMesh=buildGlowMesh(_LM.glow.nearRes,"market-glow-near"),glowFarMesh=buildGlowMesh(_LM.glow.farRes,"market-glow-far");
 glowFarMesh.visible=false;
 marketFixtures.push(...rackSpots);
-const unregMarketGlow=typeof p.lighting?.registerMarketGlow==="function"?p.lighting.registerMarketGlow(marketId,marketFixtures):null;
+// เก็บเฉพาะดวงไฟของชุดร้านที่เปิดอยู่ ป้องกันแสงลอยจากเต็นท์ที่เก็บไปแล้ว
+if(hallPeriodMeshes)for(const [per,g] of Object.entries(hallPeriodMeshes)){
+ g.fixtures=marketFixtures.filter(f=>!f.period||f.period===per);
+}
+const registerGlow=()=>p.lighting?.registerMarketGlow?.(marketId,hallPeriodMeshes?.[activeHallPeriod].fixtures||marketFixtures);
+let unregMarketGlow=registerGlow();
 
 /* ควันปิ้งย่างบน GPU เฉพาะเมื่อมีร้านปิ้งย่างจริงในผัง */
 let smokeMesh=null,smokeMat=null;
@@ -3429,7 +3512,11 @@ return 0;
 }
 /* เฟดทยอยทีละกลุ่มอย่างนุ่มนวลสำหรับองค์ประกอบตลาดทั้งหมด */
 const _stagger=(e,t,r)=>{if(e<=t)return 0;if(e>=r)return 1;const n=(e-t)/(r-t);return n*n*(3-2*n)};
-function applyVisualState(openAlpha,centralGain,lodTier,simTime,mode){root.visible=openAlpha>.01;const mainA=cfg.staggerFade?_stagger(openAlpha,0,.74):openAlpha,bpA=cfg.staggerFade?_stagger(openAlpha,.12,.84):openAlpha,lightA=cfg.staggerFade?_stagger(openAlpha,.26,1):openAlpha,effLight=Math.max(0,Math.min(1,centralGain))*lightA;matMain.opacity=mainA,matMain.emissiveIntensity=0,matBp&&(matBp.opacity=bpA,matBp.emissiveIntensity=0),hallRoofMat&&(hallRoofMat.opacity=mainA,hallRoofMat.transparent=mainA<.999),hallSignMat&&(hallSignMat.opacity=mainA),lampGain.value=centralGain,matBulb.opacity=effLight,glowMat.uniforms.uGain.value=effLight,"function"==typeof p.lighting?.setMarketGlowGain&&p.lighting.setMarketGlowGain(marketId,lightA);
+function applyVisualState(openAlpha,centralGain,lodTier,simTime,mode){
+if(hallPeriodMeshes&&mode!==activeHallPeriod&&(mode==="morning"||mode==="golden"||mode==="night")){
+ unregMarketGlow?.();activeHallPeriod=mode;unregMarketGlow=registerGlow();
+}
+root.visible=openAlpha>.01;const mainA=cfg.staggerFade?_stagger(openAlpha,0,.74):openAlpha,bpA=cfg.staggerFade?_stagger(openAlpha,.12,.84):openAlpha,lightA=cfg.staggerFade?_stagger(openAlpha,.26,1):openAlpha,effLight=Math.max(0,Math.min(1,centralGain))*lightA;matMain.opacity=mainA,matMain.emissiveIntensity=0,matBp&&(matBp.opacity=bpA,matBp.emissiveIntensity=0),hallRoofMat&&(hallRoofMat.opacity=mainA,hallRoofMat.transparent=mainA<.999),hallSignMat&&(hallSignMat.opacity=mainA),lampGain.value=centralGain,matBulb.opacity=effLight,glowMat.uniforms.uGain.value=effLight,"function"==typeof p.lighting?.setMarketGlowGain&&p.lighting.setMarketGlowGain(marketId,lightA);
 if(smokeMat){smokeMat.uniforms.uTime.value=simTime;smokeMat.uniforms.uAlpha.value=openAlpha*(lodTier<2?1:0);}
 if(mainMesh)mainMesh.visible=lodTier<2;
 if(cableMesh)cableMesh.visible=lodTier===0;
@@ -3442,8 +3529,7 @@ if(glowFarMesh)glowFarMesh.visible=lodTier>=2&&effLight>.01;
 if(smokeMesh)smokeMesh.visible=lodTier<2&&openAlpha>.05;
 if(bulbMesh)bulbMesh.visible=effLight>.01;
 if(hallPeriodMeshes){
- const per=(mode==="morning"||mode==="golden"||mode==="night")?mode:activeHallPeriod;
- activeHallPeriod=per;
+ const per=activeHallPeriod;
  for(const k of["morning","golden","night"]){
   const g=hallPeriodMeshes[k],on=k===per;
   if(g.main)g.main.visible=on&&lodTier<2;
@@ -3532,7 +3618,7 @@ totalLen,rwScale,edgeOff,gap,
 sampleAt,tangentAt,sampleRoadS,tangentRoadS,groundY,xform,
 finalStalls,interiorStalls:hallSpec?hallSpec.interiorStalls:[],occupied,groundObstacles,gateways,gaps,areaWalkGraph,
 ballPit,bpData,bpKidVecs,bounceUniforms,
-marketFixtures,boundCenter,boundRadius,
+marketFixtures,boundCenter,boundRadius,balloonCovers,get coverPeriod(){return activeHallPeriod},
  speechCover:Math.max(...finalStalls.map(s=>s.coverH||0),0),
  speechSign:hallSignMesh?{x:hallSignMesh.position.x,z:hallSignMesh.position.z,top:hallSignMesh.position.y+hallSignMesh.geometry.attributes.position.getY(0),halfW:hallSpec.frontWidth*.5}:null,
 stats,
