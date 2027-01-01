@@ -1,4 +1,4 @@
-import{KLONGTHOM_TREE_INFILL as _KT}from"../core/เขตควบคุมพื้นที่.js";
+import{KLONGTHOM_TREE_INFILL as _KT,SINSOMBOON_TREE_INFILL as _SS}from"../core/เขตควบคุมพื้นที่.js";
 import{LIGHTING_SHADOWS as _LS}from"../core/ระบบแสง.js";
 import{addDistantForest}from"./ภูเขาและป่าระยะไกล.js";import{zoneQuery}from"./เขตควบคุมพื้นที่.js";
 /* ต้นไม้ พุ่มไม้ ก้อนหิน และวัสดุร่วม — ใช้สถานะและตัวแปรร่วมจากแผนที่เดิม */export function*open(__csShared){Object.defineProperties(__csShared,{treeGroup:{get:()=>treeGroup},updateTreePlacements:{get:()=>updateTreePlacements,set:value=>{updateTreePlacements=value}}}),yield;
@@ -41,6 +41,13 @@ for(const zone of _KT.zones){
  let count=0;
  for(const [x,z] of zone.points){
   if(tryTree(x,z,broadleaf,zone.min,zone.max,zone.gap,_KT.roadPad)&&++count>=zone.limit)break;
+ }
+}
+seed=_SS.seed;
+for(const zone of _SS.zones){
+ let count=0;
+ for(const [x,z] of zone.points){
+  if(tryTree(x,z,broadleaf,zone.min,zone.max,zone.gap,_SS.roadPad)&&++count>=zone.limit)break;
  }
 }
 }finally{seed=savedInfill}}
