@@ -1,4 +1,4 @@
-import{KLONGTHOM_TREE_INFILL as _KT,SINSOMBOON_TREE_INFILL as _SS}from"../core/เขตควบคุมพื้นที่.js";
+import{KLONGTHOM_TREE_INFILL as _KT,SINSOMBOON_TREE_INFILL as _SS,SINSOMBOON_EXTRA_TREES as _SX}from"../core/เขตควบคุมพื้นที่.js";
 import{LIGHTING_SHADOWS as _LS}from"../core/ระบบแสง.js";
 import{addDistantForest}from"./ภูเขาและป่าระยะไกล.js";import{zoneQuery}from"./เขตควบคุมพื้นที่.js";
 /* ต้นไม้ พุ่มไม้ ก้อนหิน และวัสดุร่วม — ใช้สถานะและตัวแปรร่วมจากแผนที่เดิม */export function*open(__csShared){Object.defineProperties(__csShared,{treeGroup:{get:()=>treeGroup},updateTreePlacements:{get:()=>updateTreePlacements,set:value=>{updateTreePlacements=value}}}),yield;
@@ -50,5 +50,27 @@ for(const zone of _SS.zones){
   if(tryTree(x,z,broadleaf,zone.min,zone.max,zone.gap,_SS.roadPad)&&++count>=zone.limit)break;
  }
 }
+/* S1: เพิ่มต้นไม้ข้างตลาดฝั่ง 1129 (5 ต้น) และริมโขงฝั่งไทย (20 ต้น) ตรวจ accepted instances จริงผ่าน tryTree และ sampleMekongFlowInfo */
+let sxMkt=0,sxRiv=0;
+seed=_SX.marketSide.seed;
+for(const [x,z] of _SX.marketSide.points){
+ if(tryTree(x,z,broadleaf,_SX.marketSide.min,_SX.marketSide.max,_SX.marketSide.gap,_SX.marketSide.roadPad)&&++sxMkt>=_SX.marketSide.limit)break;
+}
+seed=_SX.thaiRiverbank.seed;
+const mkSegs=(__csShared.mekongFlowLUT?.segs||[]).filter(s=>Math.abs(s.az)<=_SX.thaiRiverbank.maxAbsZ);
+if(mkSegs.length){
+ for(let tr=0;tr<_SX.thaiRiverbank.maxTries&&sxRiv<_SX.thaiRiverbank.limit;tr++){
+  const s=mkSegs[Math.floor(rand()*mkSegs.length)];
+  const t=rand(),cx=s.ax+s.dx*t,cz=s.az+s.dz*t;
+  let nx=-s.dz/s.len,nz=s.dx/s.len;
+  if(nx>0){nx=-nx;nz=-nz;}
+  const off=_SX.thaiRiverbank.offMin+rand()*(_SX.thaiRiverbank.offMax-_SX.thaiRiverbank.offMin);
+  const x=cx+nx*off+1.4*(rand()-.5),z=cz+nz*off+1.4*(rand()-.5);
+  const mf=__csShared.sampleMekongFlowInfo?.(x,z);
+  if(mf&&mf.signed>=0)continue;
+  if(tryTree(x,z,Z_MEKONG,_SX.thaiRiverbank.min,_SX.thaiRiverbank.max,_SX.thaiRiverbank.gap,_SX.thaiRiverbank.roadPad))sxRiv++;
+ }
+}
+treeGroup.userData.sinsomboonExtraTrees={marketSide:sxMkt,thaiRiverbank:sxRiv,total:sxMkt+sxRiv};
 }finally{seed=savedInfill}}
 if(woodList.length){const m=new __csShared.THREE.InstancedMesh(sharedWoodGeo,sharedWoodMat,woodList.length);woodList.forEach((v,i)=>{dummy.position.set(v[0],v[1],v[2]),dummy.quaternion.set(v[3],v[4],v[5],v[6]),dummy.scale.set(v[7],v[8],v[9]),dummy.updateMatrix(),m.setMatrixAt(i,dummy.matrix),m.setColorAt(i,col.setHex(v[10]))}),m.instanceMatrix.needsUpdate=!0,m.instanceColor.needsUpdate=!0,m.computeBoundingSphere(),treeGroup.add(m)}if(leafList.length){const m=new __csShared.THREE.InstancedMesh(sharedLeafGeo,sharedLeafMat,leafList.length);leafList.forEach((v,i)=>{dummy.position.set(v[0],v[1],v[2]),dummy.rotation.set(v[3],v[4],v[5],"XYZ"),dummy.scale.set(v[6],v[7],v[8]),dummy.updateMatrix(),m.setMatrixAt(i,dummy.matrix),m.setColorAt(i,col.setHex(v[9]))}),m.instanceMatrix.needsUpdate=!0,m.instanceColor.needsUpdate=!0,m.computeBoundingSphere(),treeGroup.add(m)}if(frondList.length){const m=new __csShared.THREE.InstancedMesh(sharedFrondGeo,sharedFrondMat,frondList.length);frondList.forEach((v,i)=>{dummy.position.set(v[0],v[1],v[2]),dummy.rotation.set(v[3],v[4],v[5],"YXZ"),dummy.scale.set(v[6],v[7],v[8]),dummy.updateMatrix(),m.setMatrixAt(i,dummy.matrix),m.setColorAt(i,col.setHex(v[9]))}),m.instanceMatrix.needsUpdate=!0,m.instanceColor.needsUpdate=!0,m.computeBoundingSphere(),treeGroup.add(m)}if(shrubList.length){const m=new __csShared.THREE.InstancedMesh(sharedShrubGeo,sharedLeafMat,shrubList.length);shrubList.forEach((v,i)=>{dummy.position.set(v[0],v[1],v[2]),dummy.rotation.set(v[3],v[4],v[5],"XYZ"),dummy.scale.set(v[6],v[7],v[8]),dummy.updateMatrix(),m.setMatrixAt(i,dummy.matrix),m.setColorAt(i,col.setHex(v[9]))}),m.instanceMatrix.needsUpdate=!0,m.instanceColor.needsUpdate=!0,m.computeBoundingSphere(),treeGroup.add(m)}if(rockList.length){const m=new __csShared.THREE.InstancedMesh(sharedRockGeo,sharedLeafMat,rockList.length);rockList.forEach((v,i)=>{dummy.position.set(v[0],v[1],v[2]),dummy.rotation.set(v[3],v[4],v[5],"XYZ"),dummy.scale.set(v[6],v[7],v[8]),dummy.updateMatrix(),m.setMatrixAt(i,dummy.matrix),m.setColorAt(i,col.setHex(v[9]))}),m.instanceMatrix.needsUpdate=!0,m.instanceColor.needsUpdate=!0,m.computeBoundingSphere(),treeGroup.add(m)}if(shadowList.length){const m=new __csShared.THREE.InstancedMesh(sharedShadowGeo,sharedShadowMat,shadowList.length);shadowList.forEach((v,i)=>{dummy.position.set(v[0],v[1],v[2]),dummy.quaternion.identity(),dummy.scale.set(v[3],1,v[3]),dummy.updateMatrix(),m.setMatrixAt(i,dummy.matrix)}),m.instanceMatrix.needsUpdate=!0,m.computeBoundingSphere(),treeGroup.add(m)}treeGroup.visible=__csShared.state.showTrees}function updateTreePlacements(){createLowPolyTrees(),__csShared.rebuildFarms(),__csShared.rebuildDetails()}yield}
