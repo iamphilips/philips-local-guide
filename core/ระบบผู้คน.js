@@ -2,7 +2,7 @@ import{humanSpeechBob,humanUmbrellaFoldShader}from"./ระบบแอนิเ
 import{world}from"./ระบบพฤติกรรม.js";
 import{balloonHand}from"./ระบบลูกโป่ง.js";
 export{talk,talkGroup,leave,turn,isConversing,SYMBOLS,symbols,note}from"./ระบบภาษา.js";
-import{symbols as e,isConversing as ic}from"./ระบบภาษา.js";
+import{SYMBOLS as speechText,isConversing as ic}from"./ระบบภาษา.js";
 export{rates,agent,lineUp,beginMarketVisit,marketQueueIndex,leaveMarketLine,share,cancel,activate,trade,events,think,level,turnOnPath,smoothTurn,boatPassengerState,crowdScale,crowdBudget}from"./ระบบพฤติกรรม.js";
 import{level as t}from"./ระบบพฤติกรรม.js";
 import{getAppearance as r,stepPropOpacity as n,getHatGeometries as o,getPropGeometries as a,getPropOffset as s,PROP_CATALOG as i}from"./ระบบเครื่องแต่งกาย.js";
@@ -15,7 +15,37 @@ function u(e){e.vertexShader="attribute vec3 aPose;attribute vec3 aHands;attribu
 /* เชดเดอร์สิ่งของติดตัว หมวก และของกิจกรรมในมือ: รองรับ Opacity Fade แท้ต่ออินสแตนซ์ ไม่ใช้การย่อขยาย */
 function p(e){e.vertexShader="attribute float aPropAlpha;varying float propAlpha;\n"+e.vertexShader.replace("#include <color_vertex>","#include <color_vertex>\n if(color.r<.99)vColor.rgb=color.rgb;\n propAlpha=aPropAlpha;"),e.fragmentShader="varying float propAlpha;\n"+e.fragmentShader.replace("#include <opaque_fragment>","diffuseColor.a*=propAlpha;\n#include <opaque_fragment>")}
 /*! พูลคงที่ต่อกิจกรรม ใช้รูปทรงและวัสดุร่วมกัน อัปโหลด GPU เฉพาะช่วงอินสแตนซ์ที่ใช้งานจริง */
-export function humans(f,m,d,y,g=0,x=0){const h="string"==typeof d&&(d.includes("นักบิน")||d.includes("ร่อน")||d.includes("บิน")),b=new f.MeshLambertMaterial({vertexColors:!0,flatShading:!0,transparent:!0,depthWrite:!0,emissive:g,emissiveIntensity:0});b.onBeforeCompile=u;const w=function(e){let t=l.get(e);if(t)return t;const{box:r,geometry:n}=parts(e);r(16777215,0,.345,0,.19,.27,.19),r(14393975,0,.555,.015,.14,.15,.14),r(3746599,0,.625,.015,.16,.08,.16);for(const e of[-1,1])r(2506323,.055*e,.11,0,.075,.22,.085),r(16777215,.124*e,.34,.025,.065,.22,.07);const o=parts(e);return o.box(2506323,0,.11,0,.165,.22,.08),o.box(16777215,0,.345,0,.226,.27,.19),o.box(14393975,0,.56,0,.155,.163,.15),t=[n(),o.geometry()],l.set(e,t),t}(f).map((e,t)=>{const r=new f.BufferGeometry;for(const t in e.attributes)r.setAttribute(t,e.attributes[t]);for(const[e,t]of[["aPose",3],["aHands",3],["aCloth",4],["aShirt2",3]])r.setAttribute(e,new f.InstancedBufferAttribute(new Float32Array(y*t),t).setUsage(f.DynamicDrawUsage));const n=new f.InstancedMesh(r,b,y);return n.name=d+(t?"ระยะไกล":""),n.renderOrder=x,n.count=0,n.visible=!1,n.frustumCulled=!1,n.instanceMatrix.setUsage(f.DynamicDrawUsage),n.setColorAt(0,new f.Color),n.instanceColor.setUsage(f.DynamicDrawUsage),m.add(n),n}),v=new f.Sphere,A=new f.Color,C=new f.Color,M=new f.Color;let S=null,N=null,P=null,U=null,z=null,H=null,q=0,D=0,B=null,ctxEnv={worldMode:"golden",isRaining:!1};const _=!h&&"รอบกองไฟ"!==d,k=[],W=[null,null,null],j=new Array(i.length).fill(null),F=new f.Matrix4,I=new f.Matrix4;function O(e){S=e,N=function(e,t){if(!t)return null;const r=t.position,n=t.quaternion,o=t.scale,a=t.matrixWorld.elements,s=t.projectionMatrix.elements;let i=!!t.matrixWorldNeedsUpdate;if(!i)for(let e=t.parent;e;e=e.parent)if(e.matrixWorldNeedsUpdate){i=!0;break}let l=!i&&t===c.cam&&r.x===c.px&&r.y===c.py&&r.z===c.pz&&n.x===c.qx&&n.y===c.qy&&n.z===c.qz&&n.w===c.qw&&o.x===c.sx&&o.y===c.sy&&o.z===c.sz;if(l)for(let e=0;e<16;e++)if(s[e]!==c.proj[e]||a[e]!==c.mw[e]){l=!1;break}if(!l||!c.frustum){t.updateMatrixWorld(),c.frustum||(c.frustum=new e.Frustum,c.mat=new e.Matrix4),c.frustum.setFromProjectionMatrix(c.mat.multiplyMatrices(t.projectionMatrix,t.matrixWorldInverse)),c.cam=t,c.px=r.x,c.py=r.y,c.pz=r.z,c.qx=n.x,c.qy=n.y,c.qz=n.z,c.qw=n.w,c.sx=o.x,c.sy=o.y,c.sz=o.z;for(let e=0;e<16;e++)c.mw[e]=t.matrixWorld.elements[e],c.proj[e]=s[e]}return c.frustum}(f,e)}function R(){U=null,D=0;for(const e of w)e.count=0;P&&(P.count=0);for(let e=1;e<W.length;e++)W[e]&&(W[e].count=0);for(let e=0;e<j.length;e++)j[e]&&(j[e].count=0)}
+// กรอบคำพูดทั้งสองทรงใช้ขนาดและจังหวะเดียวกัน วัดข้อความเมื่อสร้างเท็กซ์เจอร์ครั้งแรกเท่านั้น
+const speech=Object.freeze({limit:10,life:1.25,enter:.16,exit:.26,height:.41,base:1.26,boat:1.82,rise:.68,font:"700 42px DejaVu Sans, Noto Sans Symbols2, Noto Sans Egyptian Hieroglyphs, Segoe UI Symbol, sans-serif"});
+const speechMaps=new WeakMap();
+function speechMap(T,index,hex){
+ let cache=speechMaps.get(T);
+ if(!cache)speechMaps.set(T,cache=[]);
+ const key=index*2+hex;
+ if(cache[key])return cache[key];
+ const canvas=document.createElement("canvas"),ctx=canvas.getContext("2d"),text=speechText[index];
+ ctx.font=speech.font;ctx.textAlign="center";ctx.textBaseline="middle";
+ const metrics=ctx.measureText(text),pad=hex?34:22;
+ const half=Math.max(40,Math.ceil(Math.max(metrics.width/2,metrics.actualBoundingBoxLeft||0,metrics.actualBoundingBoxRight||0))+pad);
+ canvas.width=half*2;canvas.height=94;
+ const w=canvas.width;
+ ctx.beginPath();ctx.moveTo(half-10,76);ctx.lineTo(half,90);ctx.lineTo(half+10,76);
+ if(hex){
+  ctx.lineTo(w-22,76);ctx.lineTo(w-4,40);ctx.lineTo(w-22,4);
+  ctx.lineTo(22,4);ctx.lineTo(4,40);ctx.lineTo(22,76);
+ }else{
+  ctx.arcTo(w-4,76,w-4,4,23);ctx.arcTo(w-4,4,4,4,23);
+  ctx.arcTo(4,4,4,76,23);ctx.arcTo(4,76,half,76,23);
+ }
+ ctx.closePath();ctx.fillStyle="#fff";ctx.fill();ctx.lineJoin="round";ctx.lineWidth=5;ctx.strokeStyle="#000";ctx.stroke();
+ ctx.font=speech.font;ctx.textAlign="center";ctx.textBaseline="middle";ctx.fillStyle="#000";
+ ctx.globalCompositeOperation="destination-out";
+ ctx.fillText(text,half,40+((metrics.actualBoundingBoxAscent||0)-(metrics.actualBoundingBoxDescent||0))/2);
+ ctx.globalCompositeOperation="destination-over";ctx.fill();ctx.globalCompositeOperation="source-over";
+ const map=new T.CanvasTexture(canvas);map.colorSpace=T.SRGBColorSpace;
+ return cache[key]=map;
+}
+export function humans(f,m,d,y,g=0,x=0){const h="string"==typeof d&&(d.includes("นักบิน")||d.includes("ร่อน")||d.includes("บิน")),b=new f.MeshLambertMaterial({vertexColors:!0,flatShading:!0,transparent:!0,depthWrite:!0,emissive:g,emissiveIntensity:0});b.onBeforeCompile=u;const w=function(e){let t=l.get(e);if(t)return t;const{box:r,geometry:n}=parts(e);r(16777215,0,.345,0,.19,.27,.19),r(14393975,0,.555,.015,.14,.15,.14),r(3746599,0,.625,.015,.16,.08,.16);for(const e of[-1,1])r(2506323,.055*e,.11,0,.075,.22,.085),r(16777215,.124*e,.34,.025,.065,.22,.07);const o=parts(e);return o.box(2506323,0,.11,0,.165,.22,.08),o.box(16777215,0,.345,0,.226,.27,.19),o.box(14393975,0,.56,0,.155,.163,.15),t=[n(),o.geometry()],l.set(e,t),t}(f).map((e,t)=>{const r=new f.BufferGeometry;for(const t in e.attributes)r.setAttribute(t,e.attributes[t]);for(const[e,t]of[["aPose",3],["aHands",3],["aCloth",4],["aShirt2",3]])r.setAttribute(e,new f.InstancedBufferAttribute(new Float32Array(y*t),t).setUsage(f.DynamicDrawUsage));const n=new f.InstancedMesh(r,b,y);return n.name=d+(t?"ระยะไกล":""),n.renderOrder=x,n.count=0,n.visible=!1,n.frustumCulled=!1,n.instanceMatrix.setUsage(f.DynamicDrawUsage),n.setColorAt(0,new f.Color),n.instanceColor.setUsage(f.DynamicDrawUsage),m.add(n),n}),v=new f.Sphere,A=new f.Color,C=new f.Color,M=new f.Color;let S=null,N=null,P=null,U=null,z=null,H=null,q=0,D=0,ctxEnv={worldMode:"golden",isRaining:!1};const _=!h&&"รอบกองไฟ"!==d,k=[],W=[null,null,null],j=new Array(i.length).fill(null),F=new f.Matrix4,I=new f.Matrix4;function O(e){S=e,N=function(e,t){if(!t)return null;const r=t.position,n=t.quaternion,o=t.scale,a=t.matrixWorld.elements,s=t.projectionMatrix.elements;let i=!!t.matrixWorldNeedsUpdate;if(!i)for(let e=t.parent;e;e=e.parent)if(e.matrixWorldNeedsUpdate){i=!0;break}let l=!i&&t===c.cam&&r.x===c.px&&r.y===c.py&&r.z===c.pz&&n.x===c.qx&&n.y===c.qy&&n.z===c.qz&&n.w===c.qw&&o.x===c.sx&&o.y===c.sy&&o.z===c.sz;if(l)for(let e=0;e<16;e++)if(s[e]!==c.proj[e]||a[e]!==c.mw[e]){l=!1;break}if(!l||!c.frustum){t.updateMatrixWorld(),c.frustum||(c.frustum=new e.Frustum,c.mat=new e.Matrix4),c.frustum.setFromProjectionMatrix(c.mat.multiplyMatrices(t.projectionMatrix,t.matrixWorldInverse)),c.cam=t,c.px=r.x,c.py=r.y,c.pz=r.z,c.qx=n.x,c.qy=n.y,c.qz=n.z,c.qw=n.w,c.sx=o.x,c.sy=o.y,c.sz=o.z;for(let e=0;e<16;e++)c.mw[e]=t.matrixWorld.elements[e],c.proj[e]=s[e]}return c.frustum}(f,e)}function R(){U=null,D=0;for(const e of w)e.count=0;P&&(P.count=0);for(let e=1;e<W.length;e++)W[e]&&(W[e].count=0);for(let e=0;e<j.length;e++)j[e]&&(j[e].count=0)}
 /* สร้าง InstancedMesh หมวกหรือสิ่งของติดตัวแบบ Lazy เมื่อมีอินสแตนซ์ใช้งานจริง พร้อมตั้ง DynamicDrawUsage ก่อนอัปโหลดครั้งแรก */
 function G(e,t,r,n,o){let a=e[t];if(a)return a;const s=new f.BufferGeometry;for(const e in r.attributes)s.setAttribute(e,r.attributes[e]);return s.setAttribute("aPropAlpha",new f.InstancedBufferAttribute(new Float32Array(y),1).setUsage(f.DynamicDrawUsage)),a=new f.InstancedMesh(s,n,y),a.name=d+o,a.count=0,a.visible=!1,a.frustumCulled=!1,a.renderOrder=x,a.instanceMatrix.setUsage(f.DynamicDrawUsage),a.setColorAt(0,A.setHex(16777215)),a.instanceColor.setUsage(f.DynamicDrawUsage),m.add(a),e[t]=a}
 /* อัปโหลดเฉพาะช่วงอินสแตนซ์ที่ใช้งานจริง [0, count * itemSize] ภายใต้ขอบเขต array.length และงดอัปโหลดเมื่อ count === 0 */
@@ -45,7 +75,28 @@ if(umbrella){
  e.geometry.attributes.aFold.setX(e.count,X.fold);
 }if(e.count<y){const t=e.count++,r=s(X.prop,u,S);F.identity(),F.setPosition(r[0],r[1],r[2]),e.setMatrixAt(t,I.multiplyMatrices(i,F)),e.setColorAt(t,C.setHex(X.propColor)),e.geometry.attributes.aPropAlpha.setX(t,l)}X&&C.setHex(X.shirtB)}}}
 /* ฟองภาษาสัญลักษณ์ส่วนกลางจาก core/ระบบภาษา.js เฉพาะเมื่อมีการสนทนาจริง 2 ฅนขึ้นไปเท่านั้น (ห้ามพูดฅนเดียว) */
-if(_&&O&&ic(O)&&"talk"===O.action&&0===t&&b>.55&&D<10&&(B||(B=e({THREE:f})),B&&B.length)){const e=1e4*(0|(O.partner?.id||0))+(0|10*(O.talkUntil||0));O._spkKey!==e&&(O._spkKey=e,O._spkIdx=(Math.imul(O.id+O.gen*101+e,2654435761)>>>0)%B.length);let t=k[D];t||(t=new f.Sprite(new f.SpriteMaterial({transparent:!0,opacity:0,depthWrite:!1})),t.renderOrder=x+1,m.add(t),k.push(t)),D++;const r=Math.hypot(i.elements[4],i.elements[5],i.elements[6])||1,n=.001*nowMs,o=humanSpeechBob(n,O.phase||0);t.position.set(i.elements[12],i.elements[13]+(.98+o)*r,i.elements[14]),t.scale.set(.78*r,.32*r,1),t.material.map=B[O._spkIdx%B.length],t.material.opacity=.84*b,t.visible=!0}
+if(_&&O&&O.action==="talk"&&t===0&&b>.55&&D<speech.limit&&O.speechUntil===O.talkUntil&&O.speechNow<O.talkUntil&&ic(O)){
+ const age=O.speechNow-O.speechStart,duration=Math.min(speech.life,O.speechUntil-O.speechStart);
+ if(age>=0&&age<duration){
+  const key=1e4*(0|(O.partner?.id||0))+(0|10*O.talkUntil);
+  if(O._spkKey!==key){
+   O._spkKey=key;O._spkIdx=(Math.imul(O.id+O.gen*101+key,2654435761)>>>0)%speechText.length;
+  }
+  const map=speechMap(f,O._spkIdx,(O.id+O.gen+key)&1);
+  let sp=k[D++];
+  if(!sp){
+   sp=new f.Sprite(new f.SpriteMaterial({transparent:true,depthWrite:false,toneMapped:false}));
+   sp.renderOrder=x+1;m.add(sp);k.push(sp);
+  }
+  const r=Math.hypot(i.elements[4],i.elements[5],i.elements[6])||1;
+  const progress=age/duration,enter=Math.min(1,progress/speech.enter),exit=Math.min(1,(1-progress)/speech.exit);
+  const scale=r*speech.height*(1-.48*(1-enter)**3+.09*Math.sin(enter*Math.PI))*(.7+.3*exit);
+  const lift=(O.plan?.role==="boat"?speech.boat:speech.base)+speech.rise*progress+humanSpeechBob(O.speechNow,O.phase);
+  sp.position.set(i.elements[12],i.elements[13]+lift*r,i.elements[14]);
+  sp.scale.set(scale*map.image.width/map.image.height,scale,1);
+  sp.material.map=map;sp.material.opacity=b*enter*exit;sp.visible=true;
+ }
+}
 R.count++,R.setMatrixAt(L,i),R.setColorAt(L,A),R.geometry.attributes.aPose.setXYZ(L,c,u,b),R.geometry.attributes.aHands.setXYZ(L,v,S,O?.footDelta||0),R.geometry.attributes.aCloth.setXYZW(L,M.r,M.g,M.b,X?.isGrad?1:0),R.geometry.attributes.aShirt2.setXYZ(L,C.r,C.g,C.b)},end:function(){for(let e=D;e<k.length;e++)k[e].visible=!1;P&&(P.visible=P.count>0)&&(L(P.instanceMatrix,P.count),L(P.instanceColor,P.count),L(P.geometry.attributes.aPropAlpha,P.count));for(let e=1;e<W.length;e++){const t=W[e];t&&(t.visible=t.count>0)&&(L(t.instanceMatrix,t.count),L(t.instanceColor,t.count),L(t.geometry.attributes.aPropAlpha,t.count))}for(let e=0;e<j.length;e++){const t=j[e];if(t?.geometry.attributes.aFold)L(t.geometry.attributes.aFold,t.count);t&&(t.visible=t.count>0)&&(L(t.instanceMatrix,t.count),L(t.instanceColor,t.count),L(t.geometry.attributes.aPropAlpha,t.count))}for(const e of w)(e.visible=e.count>0)&&(L(e.instanceMatrix,e.count),L(e.instanceColor,e.count),L(e.geometry.attributes.aPose,e.count),L(e.geometry.attributes.aHands,e.count),L(e.geometry.attributes.aCloth,e.count),L(e.geometry.attributes.aShirt2,e.count))},dispose:function(){for(const e of w){e.removeFromParent();e.dispose();e.geometry.dispose()}b.dispose();if(P){P.removeFromParent();P.dispose();P.geometry.dispose();P.material.dispose();P=null}for(let e=1;e<W.length;e++){if(W[e]){W[e].removeFromParent();W[e].dispose();W[e].geometry.dispose();W[e]=null}}H&&(H.dispose(),H=null);for(let e=0;e<j.length;e++){if(j[e]){j[e].removeFromParent();j[e].dispose();j[e].geometry.dispose();j[e]=null}}canopyMat?.dispose();z&&(z.dispose(),z=null);for(const sp of k){sp.removeFromParent();sp.material.dispose()}k.length=0},style:b,list:w}}
 
 /* หาบแม่ค้า ใช้ aPose ตามลำดับ ก้าวเดิน สัดส่วนที่ยังหาบอยู่ และความทึบ

@@ -84,7 +84,7 @@ export function activate(e,t,trait,prepared){
  e.marketSample=0;e.remaining=e.phase;e.tier=e.item=e.arm=e.stall=e.retries=e.ticks=e.pauseUntil=e.sit=0;
  if(trait===1||trait===2||trait===3)e.trait=trait;
  e.plan=t?Object.assign(life(e),prepared):null;e.planBuildCount=t?1:0;e.enteredSimTime=world.seconds;
- e._spkKey=undefined;e._spkIdx=0;
+ e.speechUntil=0;e._spkKey=undefined;e._spkIdx=0;
  e.look=t?getAppearance(e,e.plan.role==="pilot"):null;
  if(t){if(e.plan.role==="child")e.look.prop=-1;holdBalloon(e,e.look)}
  e.active=t
@@ -120,7 +120,15 @@ export function think(e,a,n,i,l,inView=!0){
   balloonHand(e,e.pos.x-.124*ps*Math.cos(yaw),e.pos.y+.24*ps,e.pos.z+.124*ps*Math.sin(yaw),ps,e.look.opacity*(e.alpha??1))
  }
 }
-const _hz=inView?(rates[_t]||0):CORE_POLICY.rates.offscreen;if(events(e,i),e.tier=_t,e.inView=!!inView,_hz>0){e.remaining+=Math.max(0,a)*_hz;if(e.remaining>=1-1e-9){const c=Math.min(5,Math.floor(e.remaining+1e-9));e.remaining-=c;for(let o=c-1;o>=0;o--){e.ticks++;l&&l(e,i);const r=t(e,i);e.market&&(e.slot||e.client)?e.action=r>0?"talk":r<0?"listen":"idle":e.queue||e.slot||e.client||(e.action=e.busy?"work":r>0?"talk":r<0?"listen":e.item?2===e.item?"drink":"eat":"idle"),e.aim=_t>=2||e.busy?0:r>0?.65:r<0?.12:e.item?.98:0}}}else if(!inView){e.partner||e.conv||e.item||(e.aim=0)}inView&&_t<2&&(e.arm+=(e.aim-e.arm)*(1-Math.exp(-7*a)))}
+const _hz=inView?(rates[_t]||0):CORE_POLICY.rates.offscreen;if(events(e,i),e.tier=_t,e.inView=!!inView,_hz>0){e.remaining+=Math.max(0,a)*_hz;if(e.remaining>=1-1e-9){const c=Math.min(5,Math.floor(e.remaining+1e-9));e.remaining-=c;for(let o=c-1;o>=0;o--){e.ticks++;l&&l(e,i);const r=t(e,i);e.market&&(e.slot||e.client)?e.action=r>0?"talk":r<0?"listen":"idle":e.queue||e.slot||e.client||(e.action=e.busy?"work":r>0?"talk":r<0?"listen":e.item?2===e.item?"drink":"eat":"idle"),e.aim=_t>=2||e.busy?0:r>0?.65:r<0?.12:e.item?.98:0}}}else if(!inView){e.partner||e.conv||e.item||(e.aim=0)}inView&&_t<2&&(e.arm+=(e.aim-e.arm)*(1-Math.exp(-7*a)))
+ // ยึดเวลาเดียวกับ think รวมช่วงชดเชยและช่วงนอกกล้อง
+ if(e.action==="talk"&&e.partner&&i<e.talkUntil){
+  if(e.speechUntil!==e.talkUntil||e.speechPeer!==e.partner.id){
+   e.speechStart=i;e.speechUntil=e.talkUntil;e.speechPeer=e.partner.id;
+  }
+  e.speechNow=i;
+ }else e.speechUntil=0;
+}
 export function level(e,t){return lodTier(e,t)}
 /*! หมุนตัวเข้าหามุมเป้าหมายด้วยมุมสั้นที่สุด จำกัดอัตราเร็วเชิงมุมไม่เกิน 2π/3 rad/s (ไม่วาร์ป 180° และไม่สไลด์ข้าง) */
 export function smoothTurn(e,targetHeading,dt,maxRate=2*Math.PI/3){const c=Number.isFinite(e.heading)?e.heading:targetHeading,s=Math.atan2(Math.sin(targetHeading-c),Math.cos(targetHeading-c)),u=Math.max(0,maxRate)*Math.max(0,dt||0);return e.heading=c+Math.max(-u,Math.min(u,s))}
