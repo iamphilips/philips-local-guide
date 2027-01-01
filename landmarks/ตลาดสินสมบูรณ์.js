@@ -21,7 +21,7 @@ export const MARKET_CONFIG={
  periods:["morning","golden","night"],
  ballPitMax:0,ballPitProb:0,playgroundMax:0,
  staggerFade:!0,reviewArea:!0,
- sign:{th:"ตลาดสดเชียงแสน",en:"Chiang Saen Fresh Market",fontMain:".map-title-main",fontSub:".map-title-sub",border:!1},
+ sign:{th:"ตลาดสดเชียงแสน",en:"CHIANG SAEN FRESH MARKET",fontMain:".map-title-main",fontSub:".map-title-sub",border:!1},
  reviewMeta:{
   name:"ตลาดสินสมบูรณ์",nameEn:"Sin Sombun Market",
   typeKey:"typeMonument",reviewEnabled:!0,geoId:"20.273999-100.086548-ss01",

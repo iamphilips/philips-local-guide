@@ -191,3 +191,6 @@ export function humanUmbrellaFoldShader(sh,basePatch){
    transformed.y-=.145*f*step(.10,length(position.xz));
  }`);
 }
+
+/* การหมุนแบบ analytic ตามนาฬิกาตลาดกลาง ไม่มี timer หรือรอบอัปเดตเพิ่ม */
+export const HALL_TURBINE_MOTION=Object.freeze({angularSpeed:Math.PI*2});

@@ -1,4 +1,4 @@
-import{BALL_PIT_MOTION,applyBallPitMotion}from"./ระบบแอนิเมชั่น.js";
+import{BALL_PIT_MOTION,applyBallPitMotion,HALL_TURBINE_MOTION}from"./ระบบแอนิเมชั่น.js";
 import{LIGHTING_MARKET as _LM}from"./ระบบแสง.js";
 import{HUMAN_BODY_ENVELOPE}from"./ระบบผู้คน.js";
 /* การแบ่งช่วงตลาดส่วนกลาง 3 โซน (Single Source of Truth สำหรับการประเมินจุดวางบ้านลมริมถนน) */
@@ -663,7 +663,7 @@ const mainDepth=+(mainWidth*4/3).toFixed(4);
 const sMainBack=+(sMainStart+mainDepth).toFixed(4);
 const portalHalfW=pitch;
 const frontOpenHalfW=Math.max(portalHalfW,.5*frontWidth-.14);
-const frontWallH=.60,frontEaveH=.62,frontBackH=.76;
+const frontWallH=.56,frontEaveH=.58,frontBackH=.70;
 const mainEaveH=.76,mainRidgeH=1.24;
 /* ตรวจระดับ Land จริงทุกมุม ขอบ จุดรองรับภายใน และประตูทางเข้าครั้งเดียวตอนสร้าง */
 const terrainSamples=[];
@@ -772,14 +772,14 @@ const interiorStalls=[];
 const intYaw=Math.atan2(esx,esz),intCs=Math.cos(intYaw),intSn=Math.sin(intYaw);
 const intRx=intCs,intRz=-intSn,intTx=intSn,intTz=intCs;
 const intAxisSign=(intRx*etx+intRz*etz)>=0?1:-1;
-const placeInteriorBay=(bayName,sStart,sEnd,volW,countPerSide,structType)=>{
+const placeInteriorBay=(bayName,sStart,sEnd,volW,countPerSide,structType,innerOffset=null)=>{
  const sb=structBounds(structType,"left",1);
  const bayDepth=sEnd-sStart;
  const endPad=Math.min(.38,Math.max(sb.hl+.03,((bayDepth-countPerSide*2*sb.hl)/(countPerSide+1))+sb.hl));
  const usableDepth=bayDepth-2*endPad;
  if(usableDepth<.45)return;
  const stepS=usableDepth/Math.max(1,countPerSide-1);
- const bayOffsetA=.5*volW-.38;
+ const bayOffsetA=innerOffset??(.5*volW-.38);
  for(let k=0;k<countPerSide;k++){
   const sPos=countPerSide===1?.5*(sStart+sEnd):(sStart+endPad+k*stepS);
   for(const sd of[-1,1]){
@@ -800,6 +800,11 @@ const placeInteriorBay=(bayName,sStart,sEnd,volW,countPerSide,structType)=>{
 };
 placeInteriorBay("front",sFrontStart,sMainStart,frontWidth,3,"table");
 placeInteriorBay("main",sMainStart,sMainBack,mainWidth,4,"table");
+ // แถวกลางสองข้างเว้นแกนเดินหลักโดยคำนวณจากแม่แบบโต๊ะและขอบเขตผู้ฅนกลาง
+ const tableEnv=structBounds("table","left",1);
+ const innerRowA=Math.max(portalHalfW,tableEnv.hw+minSweptOpposingW*.5+HUMAN_BODY_ENVELOPE.softMargin);
+ placeInteriorBay("front",sFrontStart,sMainStart,frontWidth,1,"table",innerRowA);
+ placeInteriorBay("main",sMainStart,sMainBack,mainWidth,4,"table",innerRowA);
 /* F3: สร้างกราฟทางเดิน 7 ช่วงและตรวจทุก edge สองทิศด้วย swept envelope และสิ่งกีดขวางจริงทั้งหมดก่อนเชื่อม */
 const gNodes=[];
 const addHN=(a,s,tag,extra={})=>{
@@ -882,9 +887,13 @@ areaWalkGraph={
  connectedFromBoth:!0,reachableCount:gNodes.length,edgeChecks,blockedEdgeCount,treeTrunks:[]
 };
 const isSinsomboonHall=cfg?.id==="sinsomboon_market";
-const s5CenterS=+(sMainStart+.5*mainDepth).toFixed(4);
-const s5WinSpec=isSinsomboonHall?{count:2,widthU:.64,heightU:.26,bottomU:.36,topU:.62,frameThicknessU:.03,centerS:s5CenterS,s0:+(s5CenterS-.32).toFixed(4),s1:+(s5CenterS+.32).toFixed(4)}:null;
-const s6TurbSpec=isSinsomboonHall?{count:1,centerA:bldgCenterA,centerS:s5CenterS,baseBottomY:+(mainRidgeH-.02).toFixed(4),baseRadiusU:.085,baseHeightU:.06,domeRadiusU:.12,domeDiameterU:.24,domeHeightU:.16,vaneCount:6,animated:!1}:null;
+const s5WinSpec=isSinsomboonHall?{count:4,widthU:.64,heightU:.26,bottomU:.36,topU:.62,frameThicknessU:.03,
+ openings:[1/3,2/3].map(f=>({s0:sMainStart+f*mainDepth-.32,s1:sMainStart+f*mainDepth+.32}))}:null;
+ const roofRise=mainRidgeH-mainEaveH+.02,roofHalf=mainWidth*.5+.08;
+ const ventOffset=mainWidth*.25;
+ const ventSeat=mainRidgeH-roofRise*ventOffset/roofHalf;
+ const s6TurbSpec=isSinsomboonHall?{count:6,baseBottomY:ventSeat-.05,baseRadiusU:.085,baseHeightU:.10,domeRadiusU:.12,domeDiameterU:.24,domeHeightU:.16,vaneCount:6,animated:!0,
+ placements:[-1,1].flatMap(side=>[.23,.5,.77].map(f=>({centerA:bldgCenterA+side*ventOffset,centerS:sMainStart+f*mainDepth})))}:null;
 hallSpec={
  toW,etx,etz,esx,esz,stallYaw,stCs,stSn,totalLen,pitch,slotsPerRow,doorStart,doorEnd,
  roadHalfW,sRoadReturn,sRow1,sAisle,sRow2,aisleClearU,minOpposingPassW,minSweptOpposingW,
@@ -1766,6 +1775,7 @@ const drawProducts=(st,ox,oy,oz,cs,sn,yaw,tx,ty,tw,td)=>{
    if(Number.isFinite(floor))base=floor;
   }
   pushLocal(geo,ox,base,oz,cs,sn,yaw,px,ty+y,pz,w*tw,h,d*td,c,rx,rz*face);
+  if(st.isInterior)pushLocal(geo,ox,base,oz,cs,sn,yaw,px,ty+y,pz,w*tw,h,d*td,c,rx,rz*face,coarsePos,coarseCol);
  };
  const box=(...a)=>put(unitBox,...a),round=(...a)=>put(unitIco,...a);
  const can=(...a)=>put(unitCyl,...a),tip=(...a)=>put(unitCone,...a);
@@ -2186,7 +2196,7 @@ if(hallSpec){
   tri(...p0,...p1,...p2,hex,P,C);tri(...p0,...p2,...p3,hex,P,C);
   tri(...p0,...p2,...p1,hex,P,C);tri(...p0,...p3,...p2,hex,P,C);
  };
- const floorHex=0xcbd2d9,skirtHex=0x8c96a0,redFrame=new THREE.Color(_LM.redSign.background).getHex(),trimTeal=0x4a8f8f,coarseWall=_LM.zincRoof.color;
+ const floorHex=0x9aa4ae,skirtHex=0x8c96a0,redFrame=new THREE.Color(_LM.redSign.background).getHex(),trimTeal=0x4a8f8f,coarseWall=_LM.zincRoof.color;
  /* พื้นอาคารต่อเนื่องทั้งส่วนหน้า (1:1) และอาคารหลัก (3:4) เหนือระดับดินสูงสุด ไม่ตัดดินและไม่ลอย */
  hQuad(fA0,bY,hs.sFrontStart,fA1,bY,hs.sFrontStart,fA1,bY,hs.sMainStart,fA0,bY,hs.sMainStart,floorHex);
  hQuad(mA0,bY,hs.sMainStart,mA1,bY,hs.sMainStart,mA1,bY,hs.sMainBack,mA0,bY,hs.sMainBack,floorHex);
@@ -2231,12 +2241,23 @@ if(hallSpec){
  hQuad(fA0-.05,bY+hs.frontEaveH-.04,hs.sFrontStart-.14,fA1+.05,bY+hs.frontEaveH-.04,hs.sFrontStart-.14,fA1+.05,bY+hs.frontEaveH,hs.sFrontStart-.14,fA0-.05,bY+hs.frontEaveH,hs.sFrontStart-.14,trimTeal);
  /* S4: กรอบช่องเปิดด้านหลังอาคารหลักสีแดง (สูง 0.68u เปิดเพื่อการมองเห็นเท่านั้น ผนัง collision ด้านหลังยังคงปิดเต็มแนว) */
  const rOpenH=hs.rearOpenH||hs.frontWallH;
+ const hallLight=(a,y,s,i)=>{
+  const pos=hs.toW(a,s);
+  marketFixtures.push({id:marketId+"_opening_"+i,aperture:true,x:pos.x,y:y+bY,z:pos.z,r:_LM.stallLamp.r,alpha:_LM.stallLamp.alpha*.55,tint:tones[i%tones.length][1]});
+ };
+ let li=0;
+ for(const a of[mA0,mA1])for(const o of hs.sideWindows?.openings||[])hallLight(a,(hs.sideWindows.bottomU+hs.sideWindows.topU)*.5,(o.s0+o.s1)*.5,li++);
+ if(rearOpen)hallLight(hs.bldgCenterA,rOpenH*.65,hs.sMainBack,li++);
+ hallLight(hs.bldgCenterA,hs.frontWallH*.70,hs.sFrontStart,li++);
+ const rearFrame=_LM.zincRoof.color;
  if(rearOpen){
   for(const colA of[pA0-.02,pA1+.02]){
-   hQuad(colA-.02,bY,hs.sMainBack+.01,colA+.02,bY,hs.sMainBack+.01,colA+.02,bY+rOpenH,hs.sMainBack+.01,colA-.02,bY+rOpenH,hs.sMainBack+.01,redFrame);
+   hQuad(colA-.02,bY,hs.sMainBack+.01,colA+.02,bY,hs.sMainBack+.01,colA+.02,bY+rOpenH,hs.sMainBack+.01,colA-.02,bY+rOpenH,hs.sMainBack+.01,rearFrame);
   }
-  hQuad(pA0,bY+rOpenH-.04,hs.sMainBack+.01,pA1,bY+rOpenH-.04,hs.sMainBack+.01,pA1,bY+rOpenH+.01,hs.sMainBack+.01,pA0,bY+rOpenH+.01,hs.sMainBack+.01,redFrame);
+  hQuad(pA0,bY+rOpenH-.04,hs.sMainBack+.01,pA1,bY+rOpenH-.04,hs.sMainBack+.01,pA1,bY+rOpenH+.01,hs.sMainBack+.01,pA0,bY+rOpenH+.01,hs.sMainBack+.01,rearFrame);
  }
+ // พื้นอาคารและฐานรากใช้เรขาคณิตเดียวกันทั้งสาม LOD
+ for(let i=0;i<solidPos.length;i++){coarsePos.push(solidPos[i]);coarseCol.push(solidCol[i]);}
  /* S8+S9: แผงภายในอาคารจากแม่แบบกลางจริง คืนจุดแม่ค้าประจำแผง (14 แผง) และโคมไฟแผงกลางเดิมสำหรับแสงตอน night */
  if(hs.interiorStalls?.length){
   assignMarketProducts(hs.interiorStalls,seed^0x5a3c91);
@@ -2249,28 +2270,7 @@ if(hallSpec){
   }
   vendorSpots.length=vLen;shopSpots.length=sLen;
  }
- /* F5+S4: LOD ระยะไกลรักษาช่องเปิดด้านหน้าและช่องเปิดมองเห็นด้านหลังของอาคาร 2 ส่วน + หลังคาจั่วตามยาว */
- hQuad(fA0,bY,hs.sFrontStart,fA0,bY,hs.sMainStart,fA0,bY+hs.frontBackH,hs.sMainStart,fA0,bY+hs.frontEaveH,hs.sFrontStart,coarseWall,coarsePos,coarseCol);
- hQuad(fA1,bY,hs.sFrontStart,fA1,bY,hs.sMainStart,fA1,bY+hs.frontBackH,hs.sMainStart,fA1,bY+hs.frontEaveH,hs.sFrontStart,coarseWall,coarsePos,coarseCol);
- hQuad(fA0,bY+hs.frontWallH-.05,hs.sFrontStart-.01,fA1,bY+hs.frontWallH-.05,hs.sFrontStart-.01,fA1,bY+hs.frontWallH+.02,hs.sFrontStart-.01,fA0,bY+hs.frontWallH+.02,hs.sFrontStart-.01,redFrame,coarsePos,coarseCol);
- /* S5: ผนังด้านข้างอาคารหลักใน coarse LOD ใช้ข้อมูลช่องเปิดเดียวกับ near LOD แทนด้วยแถบผนัง 4 ส่วนรอบช่องเปิดจริง */
- const emitCoarseSideWall=(wallA)=>{
-  const w=hs.sideWindows;
-  if(!w){hQuad(wallA,bY,hs.sMainStart,wallA,bY,hs.sMainBack,wallA,bY+hs.mainEaveH,hs.sMainBack,wallA,bY+hs.mainEaveH,hs.sMainStart,coarseWall,coarsePos,coarseCol);return;}
-  hQuad(wallA,bY,hs.sMainStart,wallA,bY,w.s0,wallA,bY+hs.mainEaveH,w.s0,wallA,bY+hs.mainEaveH,hs.sMainStart,coarseWall,coarsePos,coarseCol);
-  hQuad(wallA,bY,w.s1,wallA,bY,hs.sMainBack,wallA,bY+hs.mainEaveH,hs.sMainBack,wallA,bY+hs.mainEaveH,w.s1,coarseWall,coarsePos,coarseCol);
-  hQuad(wallA,bY,w.s0,wallA,bY,w.s1,wallA,bY+w.bottomU,w.s1,wallA,bY+w.bottomU,w.s0,coarseWall,coarsePos,coarseCol);
-  hQuad(wallA,bY+w.topU,w.s0,wallA,bY+w.topU,w.s1,wallA,bY+hs.mainEaveH,w.s1,wallA,bY+hs.mainEaveH,w.s0,coarseWall,coarsePos,coarseCol);
- };
- emitCoarseSideWall(mA0);
- emitCoarseSideWall(mA1);
- if(rearOpen){
-  if(pA0>mA0+.02)hQuad(mA0,bY,hs.sMainBack,pA0,bY,hs.sMainBack,pA0,bY+hs.mainEaveH,hs.sMainBack,mA0,bY+hs.mainEaveH,hs.sMainBack,coarseWall,coarsePos,coarseCol);
-  if(mA1>pA1+.02)hQuad(pA1,bY,hs.sMainBack,mA1,bY,hs.sMainBack,mA1,bY+hs.mainEaveH,hs.sMainBack,pA1,bY+hs.mainEaveH,hs.sMainBack,coarseWall,coarsePos,coarseCol);
-  hQuad(pA0,bY+rOpenH,hs.sMainBack,pA1,bY+rOpenH,hs.sMainBack,pA1,bY+hs.mainEaveH,hs.sMainBack,pA0,bY+hs.mainEaveH,hs.sMainBack,coarseWall,coarsePos,coarseCol);
- }else{
-  hQuad(mA0,bY,hs.sMainBack,mA1,bY,hs.sMainBack,mA1,bY+hs.mainEaveH,hs.sMainBack,mA0,bY+hs.mainEaveH,hs.sMainBack,coarseWall,coarsePos,coarseCol);
- }
+ /* หลังคาและผนังเมทัลชีตใช้ hallRoofMesh ร่วมทุก LOD อยู่แล้ว ไม่วาดผนัง coarse ซ้อนจนเกิด z-fighting */
 }else{
  _emitStallLoop(finalStalls);
 }
@@ -2906,7 +2906,7 @@ if(Array.isArray(p.hoverables)){p.hoverables.push(coarseMesh);ownedHoverables.pu
 }
 }
 const bulbMesh=makeBatch(bulbPos,bulbCol,matBulb,8,"market-bulbs");
-let hallRoofMesh=null,hallRoofMat=null,hallSignMesh=null,hallSignMat=null,hallPeriodMeshes=null,activeHallPeriod="morning";
+let hallRoofMesh=null,hallRoofMat=null,hallSignMesh=null,hallSignMat=null,hallPeriodMeshes=null,activeHallPeriod="morning",hallRotorMesh=null,hallRotorSpecs=null,hallRotorDummy=null;
 if(hallSpec&&hallPeriodBufs){
  /* แบตช์แผงร้าน 3 ช่วงเวลาใช้ matMain/matBulb เดิมร่วมกัน ไม่สร้างวัสดุใหม่และไม่จัดสรรซ้ำทุกเฟรม */
  hallPeriodMeshes={};
@@ -2943,22 +2943,35 @@ if(hallSpec&&hallPeriodBufs){
  const emitHallWindowedWall=(wallA,outSign)=>{
   const w=hs.sideWindows;
   if(!w){rQuad(wallA,0,hs.sMainStart,wallA,0,hs.sMainBack,wallA,hs.mainEaveH,hs.sMainBack,wallA,hs.mainEaveH,hs.sMainStart);return;}
-  rQuad(wallA,0,hs.sMainStart,wallA,0,w.s0,wallA,hs.mainEaveH,w.s0,wallA,hs.mainEaveH,hs.sMainStart);
-  rQuad(wallA,0,w.s1,wallA,0,hs.sMainBack,wallA,hs.mainEaveH,hs.sMainBack,wallA,hs.mainEaveH,w.s1);
-  rQuad(wallA,0,w.s0,wallA,0,w.s1,wallA,w.bottomU,w.s1,wallA,w.bottomU,w.s0);
-  rQuad(wallA,w.topU,w.s0,wallA,w.topU,w.s1,wallA,hs.mainEaveH,w.s1,wallA,hs.mainEaveH,w.s0);
+  let cursor=hs.sMainStart;
+  for(const o of w.openings){
+   rQuad(wallA,0,cursor,wallA,0,o.s0,wallA,hs.mainEaveH,o.s0,wallA,hs.mainEaveH,cursor);
+  rQuad(wallA,0,o.s0,wallA,0,o.s1,wallA,w.bottomU,o.s1,wallA,w.bottomU,o.s0);
+  rQuad(wallA,w.topU,o.s0,wallA,w.topU,o.s1,wallA,hs.mainEaveH,o.s1,wallA,hs.mainEaveH,o.s0);
   const ft=w.frameThicknessU,fa=wallA+outSign*.014;
-  rQuad(fa,w.bottomU-ft,w.s0-ft,fa,w.bottomU-ft,w.s1+ft,fa,w.bottomU,w.s1+ft,fa,w.bottomU,w.s0-ft);
-  rQuad(fa,w.topU,w.s0-ft,fa,w.topU,w.s1+ft,fa,w.topU+ft,w.s1+ft,fa,w.topU+ft,w.s0-ft);
-  rQuad(fa,w.bottomU,w.s0-ft,fa,w.bottomU,w.s0,fa,w.topU,w.s0,fa,w.topU,w.s0-ft);
-  rQuad(fa,w.bottomU,w.s1,fa,w.bottomU,w.s1+ft,fa,w.topU,w.s1+ft,fa,w.topU,w.s1);
-  rQuad(wallA,w.bottomU,w.s0,wallA,w.bottomU,w.s1,fa,w.bottomU,w.s1,fa,w.bottomU,w.s0);
-  rQuad(wallA,w.topU,w.s0,wallA,w.topU,w.s1,fa,w.topU,w.s1,fa,w.topU,w.s0);
-  rQuad(wallA,w.bottomU,w.s0,fa,w.bottomU,w.s0,fa,w.topU,w.s0,wallA,w.topU,w.s0);
-  rQuad(wallA,w.bottomU,w.s1,fa,w.bottomU,w.s1,fa,w.topU,w.s1,wallA,w.topU,w.s1);
+  rQuad(fa,w.bottomU-ft,o.s0-ft,fa,w.bottomU-ft,o.s1+ft,fa,w.bottomU,o.s1+ft,fa,w.bottomU,o.s0-ft);
+  rQuad(fa,w.topU,o.s0-ft,fa,w.topU,o.s1+ft,fa,w.topU+ft,o.s1+ft,fa,w.topU+ft,o.s0-ft);
+  rQuad(fa,w.bottomU,o.s0-ft,fa,w.bottomU,o.s0,fa,w.topU,o.s0,fa,w.topU,o.s0-ft);
+  rQuad(fa,w.bottomU,o.s1,fa,w.bottomU,o.s1+ft,fa,w.topU,o.s1+ft,fa,w.topU,o.s1);
+  rQuad(wallA,w.bottomU,o.s0,wallA,w.bottomU,o.s1,fa,w.bottomU,o.s1,fa,w.bottomU,o.s0);
+  rQuad(wallA,w.topU,o.s0,wallA,w.topU,o.s1,fa,w.topU,o.s1,fa,w.topU,o.s0);
+  rQuad(wallA,w.bottomU,o.s0,fa,w.bottomU,o.s0,fa,w.topU,o.s0,wallA,w.topU,o.s0);
+  rQuad(wallA,w.bottomU,o.s1,fa,w.bottomU,o.s1,fa,w.topU,o.s1,wallA,w.topU,o.s1);
+   cursor=o.s1;
+  }
+  rQuad(wallA,0,cursor,wallA,0,hs.sMainBack,wallA,hs.mainEaveH,hs.sMainBack,wallA,hs.mainEaveH,cursor);
  };
  emitHallWindowedWall(mA0,-1);
  emitHallWindowedWall(mA1,1);
+ // ลอนเมทัลชีตแบบประหยัด ใช้สีวัสดุกลางร่วมกับเส้นร่องตื้น ไม่ทับช่องหน้าต่าง
+ for(const [wallA,sign] of [[mA0,-1],[mA1,1],[fA0,-1],[fA1,1]]){
+  const main=wallA===mA0||wallA===mA1,start=main?hs.sMainStart:hs.sFrontStart,end=main?hs.sMainBack:hs.sMainStart;
+  for(let z=start+hs.pitch*.5;z<end;z+=hs.pitch){
+   if(main&&hs.sideWindows?.openings.some(o=>z>=o.s0-.03&&z<=o.s1+.03))continue;
+   const a=wallA+sign*.008,top=main?hs.mainEaveH:hs.frontEaveH;
+   rQuad(a,0,z-.008,a,0,z+.008,a,top,z+.008,a,top,z-.008);
+  }
+ }
  if(cfg.building?.main?.rearVisualOpening){
   if(pA0>mA0+.02)rQuad(mA0,0,hs.sMainBack,pA0,0,hs.sMainBack,pA0,hs.mainEaveH,hs.sMainBack,mA0,hs.mainEaveH,hs.sMainBack);
   if(mA1>pA1+.02)rQuad(pA1,0,hs.sMainBack,mA1,0,hs.sMainBack,mA1,hs.mainEaveH,hs.sMainBack,pA1,hs.mainEaveH,hs.sMainBack);
@@ -2974,49 +2987,76 @@ if(hallSpec&&hallPeriodBufs){
  rTri(mA0,hs.mainEaveH,hs.sMainStart,mA1,hs.mainEaveH,hs.sMainStart,hs.bldgCenterA,hs.mainRidgeH,hs.sMainStart);
  rTri(mA0,hs.mainEaveH,hs.sMainBack,mA1,hs.mainEaveH,hs.sMainBack,hs.bldgCenterA,hs.mainRidgeH,hs.sMainBack);
  /* แผ่นหลังคาจั่วตามยาว 2 ข้าง (ซ้าย-ขวาของสันจั่วที่ทอดยาวตามแนวลึกเข้าด้านหลัง) */
- rQuad(mA0-.08,hs.mainEaveH-.02,hs.sMainStart-.06,hs.bldgCenterA,hs.mainRidgeH,hs.sMainStart-.06,hs.bldgCenterA,hs.mainRidgeH,hs.sMainBack+.08,mA0-.08,hs.mainEaveH-.02,hs.sMainBack+.08);
- rQuad(hs.bldgCenterA,hs.mainRidgeH,hs.sMainStart-.06,mA1+.08,hs.mainEaveH-.02,hs.sMainStart-.06,mA1+.08,hs.mainEaveH-.02,hs.sMainBack+.08,hs.bldgCenterA,hs.mainRidgeH,hs.sMainBack+.08);
- /* S6: แม่แบบลูกหมุนระบายอากาศแบบสถิตบนสันหลังคา (คอท่อ + โดมครีบ 6 ซี่ รวมแบตช์ hallRoofMat เดิม ไม่เพิ่ม draw call หรือ loop) */
- const emitHallRoofTurbine=(tb)=>{
-  if(!tb)return;
-  const ca=tb.centerA,cs=tb.centerS,y0=tb.baseBottomY,y1=y0+tb.baseHeightU,yTop=y1+tb.domeHeightU;
-  const rB=tb.baseRadiusU,rD=tb.domeRadiusU,nSeg=12,nV=tb.vaneCount;
-  const ringPt=(r,ang)=>[ca+Math.cos(ang)*r,cs+Math.sin(ang)*r];
-  const prof=[[rB,y1],[rD*.92,y1+.018],[rD,y1+.085],[rD*.72,y1+.142]];
-  for(let i=0;i<nSeg;i++){
-   const a0=i*Math.PI*2/nSeg,a1=(i+1)*Math.PI*2/nSeg;
-   const [ba0,bs0]=ringPt(rB,a0),[ba1,bs1]=ringPt(rB,a1);
-   rQuad(ba0,y0,bs0,ba1,y0,bs1,ba1,y1,bs1,ba0,y1,bs0);
-   for(let r=0;r<prof.length-1;r++){
-    const [ra,ya]=prof[r],[rb,yb]=prof[r+1];
-    const [pa0,ps0]=ringPt(ra,a0),[pa1,ps1]=ringPt(ra,a1);
-    const [qa0,qs0]=ringPt(rb,a0),[qa1,qs1]=ringPt(rb,a1);
-    rQuad(pa0,ya,ps0,pa1,ya,ps1,qa1,yb,qs1,qa0,yb,qs0);
+ const tb=hs.roofTurbine;
+ const roofHalf=hs.mainWidth*.5+.08,roofRise=hs.mainRidgeH-hs.mainEaveH+.02;
+ const roofY=a=>hs.mainRidgeH-roofRise*Math.abs(a-hs.bldgCenterA)/roofHalf;
+ for(const side of[-1,1]){
+  const left=side<0?mA0-.08:hs.bldgCenterA,right=side<0?hs.bldgCenterA:mA1+.08;
+  const s0=hs.sMainStart-.06,s1=hs.sMainBack+.08;
+  const vents=(tb?.placements||[]).filter(v=>Math.sign(v.centerA-hs.bldgCenterA)===side);
+  const hole=tb?tb.baseRadiusU*.65:0;
+  const ac=[left,right,...vents.flatMap(v=>[v.centerA-hole,v.centerA+hole])].sort((a,b)=>a-b).filter((v,i,a)=>i===0||v-a[i-1]>1e-7);
+  const sc=[s0,s1,...vents.flatMap(v=>[v.centerS-hole,v.centerS+hole])].sort((a,b)=>a-b);
+  for(let i=1;i<ac.length;i++)for(let j=1;j<sc.length;j++){
+   const a=ac[i-1],b=ac[i],c=sc[j-1],d=sc[j],midA=(a+b)*.5,midS=(c+d)*.5;
+   if(vents.some(v=>Math.abs(midA-v.centerA)<hole&&Math.abs(midS-v.centerS)<hole))continue;
+   rQuad(a,roofY(a),c,b,roofY(b),c,b,roofY(b),d,a,roofY(a),d);
+  }
+ }
+ const rotorPos=[];
+ if(tb){
+  const nSeg=12,rB=tb.baseRadiusU,rD=tb.domeRadiusU,y0=tb.baseBottomY,y1=y0+tb.baseHeightU;
+  for(const loc of tb.placements){
+   for(let i=0;i<nSeg;i++){
+    const a=i*Math.PI*2/nSeg,b=(i+1)*Math.PI*2/nSeg;
+    const ax=loc.centerA+Math.cos(a)*rB,az=loc.centerS+Math.sin(a)*rB,bx=loc.centerA+Math.cos(b)*rB,bz=loc.centerS+Math.sin(b)*rB;
+    rQuad(ax,y0,az,bx,y0,bz,bx,y1,bz,ax,y1,az);
    }
-   const [ta0,ts0]=ringPt(prof[3][0],a0),[ta1,ts1]=ringPt(prof[3][0],a1);
-   rTri(ta0,prof[3][1],ts0,ta1,prof[3][1],ts1,ca,yTop,cs);
   }
-  for(let k=0;k<nV;k++){
-   const ang=k*Math.PI*2/nV,ang2=ang+.18;
-   const [ia0,is0]=ringPt(rB*1.01,ang),[oa0,os0]=ringPt(rD*.98,ang2);
-   const [im0,ims0]=ringPt(rD*.86,ang),[om0,oms0]=ringPt(rD,ang2);
-   const [it0,its0]=ringPt(rD*.66,ang),[ot0,ots0]=ringPt(rD*.78,ang2);
-   rQuad(ia0,y1+.01,is0,oa0,y1+.022,os0,om0,y1+.085,oms0,im0,y1+.085,ims0);
-   rQuad(im0,y1+.085,ims0,om0,y1+.085,oms0,ot0,y1+.142,ots0,it0,y1+.142,its0);
+  const point=(r,a,y)=>[Math.cos(a)*r,y,Math.sin(a)*r];
+  const quadRotor=(a,b,c,d)=>rotorPos.push(...a,...b,...c,...a,...c,...d,...a,...c,...b,...a,...d,...c);
+  for(let k=0;k<tb.vaneCount;k++){
+   const a=k*Math.PI*2/tb.vaneCount,b=a+.18;
+   const p=point(rB,a,0),q=point(rD,a,.08),r=point(rD,b,.08),t=point(rB,b,0);
+   quadRotor(p,q,r,t);
+   quadRotor(q,point(rD*.65,a,tb.domeHeightU),point(rD*.65,b,tb.domeHeightU),r);
+   const topA=point(rD*.65,a,tb.domeHeightU),topB=point(rD*.65,b,tb.domeHeightU),topC=point(0,a,tb.domeHeightU);
+   rotorPos.push(...topA,...topC,...topB,...topA,...topB,...topC);
   }
- };
- emitHallRoofTurbine(hs.roofTurbine);
+  hallRotorSpecs=tb.placements.map((loc,i)=>({p:rPt(loc.centerA,y1,loc.centerS),phase:i*Math.PI*2/tb.count}));
+  for(let i=0;i<hallRotorSpecs.length;i++){
+   const [x,y,z]=hallRotorSpecs[i].p;
+   marketFixtures.push({id:marketId+"_vent_"+i,aperture:true,x,y:y-tb.baseHeightU*.25,z,r:tb.baseRadiusU,alpha:_LM.stallLamp.alpha*.45,tint:tones[i%tones.length][1]});
+  }
+ }
  const rGeo=new THREE.BufferGeometry;
  rGeo.setAttribute("position",new THREE.Float32BufferAttribute(rPos,3));
  rGeo.computeVertexNormals();
+ const roofColors=new Float32Array(rPos.length);
+ for(let i=0;i<rPos.length;i+=3){
+  const y=(rPos[i+1]-bY)/Math.max(hs.mainRidgeH,.001),v=.84+.16*Math.max(0,Math.min(1,y));
+  roofColors[i]=roofColors[i+1]=roofColors[i+2]=v;
+ }
+ rGeo.setAttribute("color",new THREE.BufferAttribute(roofColors,3));
  ownedGeos.push(rGeo);
  const zr=_LM.zincRoof;
- hallRoofMat=new THREE.MeshPhongMaterial({color:zr.color,specular:zr.specular,shininess:zr.shininess,flatShading:zr.flatShading,transparent:!0,opacity:0});
+ hallRoofMat=new THREE.MeshPhongMaterial({color:zr.color,specular:zr.specular,shininess:zr.shininess,flatShading:zr.flatShading,vertexColors:!0,transparent:!0,opacity:0});
  ownedMats.push(hallRoofMat);
  hallRoofMesh=new THREE.Mesh(rGeo,hallRoofMat);
  hallRoofMesh.name="market-hall-zinc-roof";
  ownedMeshes.add(hallRoofMesh);
  root.add(hallRoofMesh);
+ if(hallRotorSpecs?.length){
+  const geo=new THREE.BufferGeometry;
+  geo.setAttribute("position",new THREE.Float32BufferAttribute(rotorPos,3));
+  geo.setAttribute("color",new THREE.Float32BufferAttribute(new Float32Array(rotorPos.length).fill(1),3));
+  geo.computeVertexNormals();ownedGeos.push(geo);
+  hallRotorMesh=new THREE.InstancedMesh(geo,hallRoofMat,hallRotorSpecs.length);
+  hallRotorMesh.name="market-hall-roof-turbines";hallRotorMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  hallRotorDummy=new THREE.Object3D;
+  for(let i=0;i<hallRotorSpecs.length;i++){const t=hallRotorSpecs[i];hallRotorDummy.position.set(...t.p);hallRotorDummy.rotation.y=t.phase;hallRotorDummy.updateMatrix();hallRotorMesh.setMatrixAt(i,hallRotorDummy.matrix);}
+  hallRotorMesh.computeBoundingSphere();ownedMeshes.add(hallRotorMesh);root.add(hallRotorMesh);
+ }
  /* ป้ายหน้าอาคาร: วัดขนาดข้อความทั้ง 2 บรรทัดด้วยฟอนต์กลางจริง (.map-title-main/.map-title-sub) วางด้านหน้าชายคาและคานโดยไม่ถูกตัดแหว่งและไม่ใช้ renderOrder hack */
  const scCfg=cfg.sign||{th:"ตลาดสดเชียงแสน",en:"Chiang Saen Fresh Market",fontMain:".map-title-main",fontSub:".map-title-sub"};
  let signTex=null,signAspect=4.4;
@@ -3032,7 +3072,7 @@ if(hallSpec&&hallPeriodBufs){
    const drawSign=()=>{
     const szM=Math.max(12,parseFloat(stM.fontSize)||20),szS=Math.max(10,parseFloat(stS.fontSize)||14);
     const padX=64,maxW=cv.width-2*padX;
-    let pxM=Math.round(3.1*szM),pxS=Math.round(2.35*szS);
+    let pxM=Math.round(4.0*szM),pxS=Math.round(3.0*szS);
     cx2.font=stM.fontWeight+" "+pxM+"px "+stM.fontFamily;
     const wM=cx2.measureText(scCfg.th).width;
     if(wM>maxW&&wM>0)pxM=Math.floor(pxM*maxW/wM);
@@ -3042,9 +3082,9 @@ if(hallSpec&&hallPeriodBufs){
     cx2.fillStyle=_LM.redSign.background;cx2.fillRect(0,0,cv.width,cv.height);
     cx2.textAlign="center";cx2.textBaseline="middle";cx2.fillStyle=_LM.redSign.foreground;
     cx2.font=stM.fontWeight+" "+pxM+"px "+stM.fontFamily;
-    cx2.fillText(scCfg.th,cv.width*.5,cv.height*.36);
+    cx2.fillText(scCfg.th,cv.width*.5,cv.height*.38);
     cx2.font=stS.fontWeight+" "+pxS+"px "+stS.fontFamily;
-    cx2.fillText(scCfg.en,cv.width*.5,cv.height*.73);
+    cx2.fillText(scCfg.en,cv.width*.5,cv.height*.68);
     signTex.needsUpdate=!0;
    };
    drawSign();
@@ -3052,7 +3092,7 @@ if(hallSpec&&hallPeriodBufs){
    document.fonts?.ready?.then(drawSign).catch(()=>{});
   }
  }
- const signW3=Math.min(hs.frontWidth-.24,1.88),signH3=+(signW3/signAspect).toFixed(4);
+ const signW3=hs.frontWidth-.24,signH3=+(signW3/signAspect).toFixed(4);
  const sGeo=new THREE.PlaneGeometry(signW3,signH3);
  ownedGeos.push(sGeo);
  hallSignMat=new THREE.MeshBasicMaterial(signTex?{map:signTex,transparent:!0,opacity:0,depthTest:!0}:{color:_LM.redSign.background,transparent:!0,opacity:0,depthTest:!0});
@@ -3136,7 +3176,7 @@ const evalTri=(t,x,z)=>{const d=(t.z1-t.z2)*(t.x0-t.x2)+(t.x2-t.x1)*(t.z0-t.z2);
 const qG=(g,x,z)=>{const b=g.get(Math.floor(x/cell)+","+Math.floor(z/cell));if(!b)return null;let best=null;for(const t of b){if(x<t.minX-1e-4||x>t.maxX+1e-4||z<t.minZ-1e-4||z>t.maxZ+1e-4)continue;const h=evalTri(t,x,z);if(h&&(!best||h.y>best.y))best=h}return best};
 recvSurf={roadTris,landTris,sampleAtXZ:(x,z)=>{const r=qG(rGrid,x,z),l=qG(lGrid,x,z);return r&&l?(r.y>=l.y-.02?r:l):(r||l)},queryRoad:(x,z)=>qG(rGrid,x,z)};
 }
-const glowFixtures=marketFixtures.filter(f=>f!==spot);
+const glowFixtures=marketFixtures.filter(f=>f!==spot&&!f.aperture);
 const fixCell=1.5,fixBin=new Map,unsupportedGlowFixtures=[];
 for(const f of glowFixtures){
 const rr=f.r+_LM.glow.radiusPad,x0=Math.floor((f.x-rr)/fixCell),x1=Math.floor((f.x+rr)/fixCell),z0=Math.floor((f.z-rr)/fixCell),z1=Math.floor((f.z+rr)/fixCell);
@@ -3298,7 +3338,7 @@ if(cfg.reviewArea&&reviewMeta&&Array.isArray(p.hoverables)){
  const boxes=occupied.filter(o=>o.tag!=="bp_entry");
  let top=-Infinity,bottom=Infinity;
  for(const arr of [solidPos,coarsePos,bpWallPos])for(let i=1;i<arr.length;i+=3){top=Math.max(top,arr[i]);bottom=Math.min(bottom,arr[i]);}
- if(hallSpec){const tb=hallSpec.roofTurbine;top=Math.max(top,hallSpec.floorTopY+(tb?tb.baseBottomY+tb.baseHeightU+tb.domeHeightU:hallSpec.mainRidgeH));}
+ if(hallSpec){const tb=hallSpec.roofTurbine;top=Math.max(top,hallSpec.floorTopY+Math.max(hallSpec.mainRidgeH,tb?tb.baseBottomY+tb.baseHeightU+tb.domeHeightU:0));}
  const height=Math.max(.3,top-bottom);
  for(let i=0;i<=steps;i++){
   const s=totalLen*i/steps,pt=sampleRoadS(s),tg=tangentRoadS(s);
@@ -3368,6 +3408,19 @@ if(hallPeriodMeshes){
  }
 }
 if(hallRoofMesh)hallRoofMesh.visible=openAlpha>.01;
+if(hallRotorMesh){
+ hallRotorMesh.visible=openAlpha>.01;
+ if(hallRotorMesh.visible&&(lodTier<2||hallRotorMesh.userData.lastTier!==2)){
+ for(let i=0;i<hallRotorSpecs.length;i++){
+  const t=hallRotorSpecs[i];
+  hallRotorDummy.position.set(...t.p);
+  hallRotorDummy.rotation.y=t.phase+(lodTier<2?simTime*HALL_TURBINE_MOTION.angularSpeed:0);
+  hallRotorDummy.updateMatrix();hallRotorMesh.setMatrixAt(i,hallRotorDummy.matrix);
+ }
+ hallRotorMesh.instanceMatrix.needsUpdate=true;
+ }
+ hallRotorMesh.userData.lastTier=lodTier;
+}
 if(hallSignMesh)hallSignMesh.visible=openAlpha>.01&&lodTier<2;
 return effLight;
 }
