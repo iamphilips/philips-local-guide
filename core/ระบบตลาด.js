@@ -1796,11 +1796,23 @@ const bx=ballPit.x,by=ballPit.y,bz=ballPit.z,yaw=ballPit.yaw,cs=Math.cos(yaw),sn
 const sc=ballPit.scale,S=ballPit.size,hS=.5*S,cr=ballPit.radius;
 const floorT=.05*sc,wallH=.18*sc,wallT=.075*sc,towerH=.42*sc;
 const bpFace=1,rightSign=1;
-const isSpace=ballPit.theme==="space_adventure";
-const isMelon=ballPit.theme==="watermelon",isUfo=ballPit.theme==="alien_ufo";
-const pal=isMelon?{floor:0xfde9a1,w0:0x17814e,w1:0x8dca43,w2:0xf84955,w3:0xfe815a,tower:0x49ae55,cap:0xf9ce54,slide:0xff6470,climb:0x1b9562,deck:0xe0334e,seam:0xfff4c9}
+const bpTh=ballPit.theme,isSpace=bpTh==="space_adventure";
+const isMelon=bpTh==="watermelon",isUfo=bpTh==="alien_ufo";
+/* ชุดสีแม่แบบบ้านลมเพิ่มเติม 8 ธีม (ใช้คีย์สีเดิมของ Core ทั้งหมด ไม่เพิ่มเทกซ์เจอร์หรือวัสดุใหม่) */
+const extraPal={
+ phulae_pineapple:{floor:0xfef08a,w0:0xeab308,w1:0xfacc15,w2:0xd97706,w3:0x22c55e,tower:0x16a34a,cap:0x4ade80,slide:0xf59e0b,climb:0x15803d,deck:0xca8a04,seam:0xfef9c3},
+ blue_whale:{floor:0xdbeafe,w0:0x2563eb,w1:0x3b82f6,w2:0x1d4ed8,w3:0x60a5fa,tower:0x1e40af,cap:0x38bdf8,slide:0x38bdf8,climb:0x0284c7,deck:0x1e3a8a,seam:0xf0f9ff},
+ giant_pumpkin:{floor:0xffedd5,w0:0xea580c,w1:0xf97316,w2:0xc2410c,w3:0xfb923c,tower:0x15803d,cap:0x4ade80,slide:0xf59e0b,climb:0x166534,deck:0x9a3412,seam:0xfed7aa},
+ sleeping_cat:{floor:0xfef3c7,w0:0xf59e0b,w1:0xfbbf24,w2:0xd97706,w3:0xfde68a,tower:0xb45309,cap:0xf472b6,slide:0xfbbf24,climb:0xc2410c,deck:0x92400e,seam:0xfffbeb},
+ pirate_ship:{floor:0xfef3c7,w0:0x92400e,w1:0xb45309,w2:0xdc2626,w3:0xf59e0b,tower:0x78350f,cap:0xfacc15,slide:0xef4444,climb:0x9a3412,deck:0x7c2d12,seam:0xf8fafc},
+ rainbow_donut:{floor:0xfde68a,w0:0xf472b6,w1:0x38bdf8,w2:0xfacc15,w3:0xa78bfa,tower:0xd97706,cap:0xec4899,slide:0xf472b6,climb:0xf59e0b,deck:0xb45309,seam:0xfef3c7},
+ candy_volcano:{floor:0xfce7f3,w0:0x9333ea,w1:0xec4899,w2:0xf97316,w3:0xfacc15,tower:0x7e22ce,cap:0xf43f5e,slide:0xfb7185,climb:0xa855f7,deck:0x6b21a8,seam:0xfef08a},
+ eight_arm_octopus:{floor:0xe0f2fe,w0:0x8b5cf6,w1:0xa855f7,w2:0xf43f5e,w3:0x38bdf8,tower:0x7c3aed,cap:0xfbbf24,slide:0xc084fc,climb:0x6d28d9,deck:0x5b21b6,seam:0xfde68a}
+}[bpTh]||null;
+const isRounded=isMelon||isUfo||!!extraPal;
+const pal=extraPal||(isMelon?{floor:0xfde9a1,w0:0x17814e,w1:0x8dca43,w2:0xf84955,w3:0xfe815a,tower:0x49ae55,cap:0xf9ce54,slide:0xff6470,climb:0x1b9562,deck:0xe0334e,seam:0xfff4c9}
  :isUfo?{floor:0x638cd6,w0:0x6753ad,w1:0x27b7ac,w2:0x80e6c6,w3:0xff8e7d,tower:0x484b9b,cap:0xffce69,slide:0x40cad0,climb:0xff9a66,deck:0x4756a8,seam:0xabf1ec}
- :isSpace?{floor:0x1e3a8a,w0:0x2563eb,w1:0x06b6d4,w2:0x7c3aed,w3:0x38bdf8,tower:0x4f46e5,cap:0xfacc15,slide:0x22d3ee,climb:0xf59e0b,deck:0x312e81,seam:0x93c5fd}:{floor:0x38bdf8,w0:0xef4444,w1:0xfacc15,w2:0x3b82f6,w3:0x22c55e,tower:0xec4899,cap:0xfacc15,slide:0xfacc15,climb:0xef4444,deck:0x2563eb,seam:0xfef08a};
+ :isSpace?{floor:0x1e3a8a,w0:0x2563eb,w1:0x06b6d4,w2:0x7c3aed,w3:0x38bdf8,tower:0x4f46e5,cap:0xfacc15,slide:0x22d3ee,climb:0xf59e0b,deck:0x312e81,seam:0x93c5fd}:{floor:0x38bdf8,w0:0xef4444,w1:0xfacc15,w2:0x3b82f6,w3:0x22c55e,tower:0xec4899,cap:0xfacc15,slide:0xfacc15,climb:0xef4444,deck:0x2563eb,seam:0xfef08a});
 /* ฐานเป่าลมหนานุ่ม + ขอบโค้ง (ไม่เป็นกล่องเหลี่ยมคม) */
 /* ผิวพื้นแบ่งช่องให้ shader ยุบเฉพาะรอยเท้า ขอบล่างตามตลิ่ง */
 const nFloor=12;
@@ -1914,7 +1926,7 @@ function roundedHouse(far){
    cushion(...v,.014,.048,.027,0x41272b,6,3);
   }
   if(!far)for(const side of [-1,1])cushion(rear-.008,.979,side*.084,.075,.089,.161,side<0?pal.w1:pal.w0);
- }else{
+ }else if(isUfo){
   // จานบินทรงแบนซ้อนขอบวงรีและโดมมน มีใบหน้าเอเลี่ยนอยู่กลางโดม
   cushion(rear,.526,0,.129,.424,.636,pal.tower,far?8:14);
   cushion(rear,.84,0,.131,.166,.768,pal.w0,far?10:16);
@@ -1929,9 +1941,132 @@ function roundedHouse(far){
    }
    cushion(rear+.133,.963,0,.014,.014,.051,0x236366,6,3);
   }
+ }else{
+  /* ตัวช่วยรูปทรงเหลี่ยมต่ำสำหรับแม่แบบเพิ่มเติม 8 ธีม ภายใต้ขอบเขตฐานเดิม [-hS,hS] และเว้นทางเข้า +X */
+  function taper(x,y0,z,rx0,rz0,rx1,rz1,h,colFn,n=far?6:10,segs=far?2:4){
+   let prev=null;
+   for(let j=0;j<=segs;j++){
+    const f=j/segs,y=y0+h*f,rx=rx0+(rx1-rx0)*f,rz=rz0+(rz1-rz0)*f,row=[];
+    for(let i=0;i<n;i++){const a=2*Math.PI*i/n;row.push([x+rx*Math.cos(a),y,z+rz*Math.sin(a)])}
+    if(prev)for(let i=0;i<n;i++){const k=(i+1)%n;q(prev[i],row[i],row[k],prev[k],colFn(j-1,i))}
+    if(j===0&&rx0>.002&&rz0>.002)for(let i=0;i<n;i++){const k=(i+1)%n;face([x,y0,z],row[k],row[i],colFn(0,i))}
+    if(j===segs&&rx1>.002&&rz1>.002)for(let i=0;i<n;i++){const k=(i+1)%n;face([x,y0+h,z],row[i],row[k],colFn(segs,i))}
+    prev=row;
+   }
+  }
+  if(bpTh==="phulae_pineapple"){
+   /* สับปะรดภูแล: เปลือกสีทองเป็นปล้องเหลี่ยมสลับสี Vertex Color และจุกใบเขียวด้านหลังพื้นที่เล่น */
+   const segs=far?3:6,n=far?8:12;
+   let prev=null;
+   for(let j=1;j<segs;j++){
+    const f=j/segs,lat=Math.PI*(f-.5),rad=Math.cos(lat),row=[];
+    for(let i=0;i<n;i++){const a=2*Math.PI*i/n;row.push([rear+.118*rad*Math.cos(a),.57+.35*Math.sin(lat),.54*rad*Math.sin(a)])}
+    for(let i=0;i<n;i++){
+     const k=(i+1)%n,col=(i+j)%3===0?pal.w2:(i+j)%2===0?pal.w1:pal.w0;
+     if(prev)q(prev[i],row[i],row[k],prev[k],col);
+     else face([rear,.22,0],row[i],row[k],col);
+     if(j===segs-1)face(row[i],[rear,.92,0],row[k],col);
+    }
+    prev=row;
+   }
+   const fronds=far?[-.26,0,.26]:[-.32,-.16,0,.16,.32];
+   for(let fi=0;fi<fronds.length;fi++){
+    const fz=fronds[fi],h=fi===Math.floor(fronds.length/2)?.34:.27;
+    taper(rear,.88,fz,.055,.085,.006,.012,h,(_,i)=>i%2?pal.cap:pal.tower,far?4:6,1);
+   }
+  }else if(bpTh==="blue_whale"){
+   /* ปลาวาฬสีฟ้า: ลำตัวโค้งมน ท้องสีอ่อน ครีบข้าง 2 ข้าง หางหลัง และปากเปิดด้านหน้าในกรอบฐานเดิม */
+   cushion(rear,.56,0,.122,.34,.58,pal.w0,far?8:12,far?3:4);
+   cushion(rear+.05,.46,0,.072,.16,.44,pal.seam,far?6:10,3);
+   /* ครีบข้าง 2 ข้างชิดผนังด้านนอกภายใน [-hS,hS] */
+   for(const s of [-1,1])cushion(.06,.24,s*(r+.045),.15,.05,.08,pal.w2,far?5:8,3);
+   /* หางหลัง 2 แฉกและน้ำพุบนหลัง */
+   for(const s of [-1,1])taper(rear,.86,s*.16,.05,.12,.02,.20,.26,()=>pal.tower,far?4:6,1);
+   if(!far){
+    for(const s of [-1,1]){
+     cushion(r-.03,.54,s*.42,.038,.052,.052,pal.seam,6,3);
+     cushion(r-.005,.54,s*.42,.02,.03,.03,0x1e293b,5,3);
+    }
+    for(const s of [-1,1])cushion(rear+.02,1.15,s*.11,.035,.045,.065,pal.cap,5,3);
+   }
+  }else if(bpTh==="giant_pumpkin"){
+   /* ฟักทองยักษ์: พูส้มด้านหลังและด้านข้างพร้อมขั้วเขียว ซุ้มหน้าเปิดระหว่างพู ไม่ปิดทับพื้นที่เล่น */
+   const lobes=far?[-.44,0,.44]:[-.54,-.27,0,.27,.54];
+   for(let li=0;li<lobes.length;li++){
+    const lz=lobes[li],d=1-.28*Math.abs(lz/.54);
+    cushion(rear,.54,lz,.118*d,.37*d,far?.23:.165,li%2?pal.w1:pal.w0,far?6:10,far?3:4);
+   }
+   if(!far)for(const s of [-1,1])for(const lx of [-.34,.04,.38])cushion(lx,.24,s*r,.15,.15,.115,pal.w2,7,3);
+   taper(rear,.88,0,.07,.09,.04,.05,.28,(_,i)=>i%2?pal.cap:pal.tower,far?5:7,2);
+   if(!far)cushion(rear+.03,.95,.14,.04,.03,.11,pal.cap,6,3);
+  }else if(bpTh==="sleeping_cat"){
+   /* แมวนอนอ้วน: ลำตัวหมอบโค้ง หูสามเหลี่ยม ตาหลับ หางม้วนในกรอบฐาน และทางเข้าอยู่ใต้ใบหน้าด้านหน้า */
+   cushion(rear,.50,0,.122,.28,.62,pal.w0,far?8:12,far?3:4);
+   /* หางม้วนด้านหลังขวาในกรอบ [-hS,hS] */
+   tube(t=>[rear+.04+.18*Math.sin(t*Math.PI),.30+.16*t,r-.05-.22*t,.065-.012*t],(_,j)=>j%2?pal.w2:pal.w0,far?5:8);
+   /* หัวแมวด้านบนซุ้มหน้า (เหนือความสูงศีรษะ y>=0.64) พร้อมหูสามเหลี่ยม ตาหลับ และจมูก */
+   cushion(r,.84,0,.095,.15,.36,pal.w1,far?8:10,far?3:4);
+   for(const s of [-1,1]){
+    taper(r,.94,s*.24,.065,.095,.008,.012,.22,()=>pal.w2,far?4:6,1);
+    if(!far){
+     taper(r+.03,.95,s*.24,.03,.05,.005,.008,.14,()=>pal.cap,4,1);
+     cushion(r+.08,.85,s*.14,.018,.018,.065,0x3b2f2f,5,3);
+    }
+   }
+   cushion(r+.085,.79,0,.022,.024,.035,pal.cap,5,3);
+  }else if(bpTh==="pirate_ship"){
+   /* เรือโจรสลัดเป่าลม: ตัวเรือพองนุ่ม หัวเรือมนด้านหน้า เสากระโดงเตี้ยและใบเรือหลังโซนเล่น ไม่มีปลายแหลม */
+   for(const s of [-1,1])cushion(0,.28,s*r,.54,.08,.11,pal.w2,far?6:8,3);
+   cushion(rear,.50,0,.118,.26,.62,pal.tower,far?8:10,3);
+   /* เสากระโดงเป่าลมมนและใบเรือโค้งด้านหลังพื้นที่เล่น */
+   taper(rear,.52,0,.065,.065,.048,.048,.62,()=>pal.w0,far?5:8,2);
+   cushion(rear+.045,.86,0,.062,.21,.44,pal.seam,far?6:10,far?3:4);
+   if(!far){
+    cushion(rear+.065,.86,0,.052,.075,.42,pal.w2,8,3);
+    cushion(rear,1.16,.11,.03,.045,.13,pal.cap,6,3);
+   }
+  }else if(bpTh==="rainbow_donut"){
+   /* โดนัทสายรุ้ง: ซุ้มครึ่งวงโดนัทเคลือบน้ำตาลด้านหลังและเกล็ดน้ำตาล Vertex Color เปิดทางเข้าหน้ากว้าง */
+   const icCols=[pal.w0,pal.w1,pal.w2,pal.w3,pal.cap];
+   tube(t=>[rear,.34+.68*Math.sin(t*Math.PI),.64*(2*t-1),.115],(t,j)=>j<3?pal.tower:icCols[Math.floor(t*icCols.length)%icCols.length],far?7:12);
+   if(!far){
+    for(let si=0;si<7;si++){
+     const a=Math.PI*(.14+.72*si/6);
+     cushion(rear+.095,.34+.68*Math.sin(a),.64*Math.cos(a),.022,.024,.048,icCols[si%icCols.length],5,3);
+    }
+   }
+  }else if(bpTh==="candy_volcano"){
+   /* ภูเขาไฟลูกกวาด: ทรงกรวยยอดตัดเหลี่ยมต่ำด้านหลัง แถบลาวาสีลูกกวาด และแนวขอบลาวาเชื่อมกับสไลเดอร์เดิม */
+   taper(rear,.26,0,.122,.64,.095,.30,.84,(j,i)=>(i+j)%3===0?pal.w2:(i+j)%2===0?pal.w1:pal.w0,far?7:12,far?2:4);
+   cushion(rear,1.12,0,.095,.075,.29,pal.cap,far?6:10,3);
+   /* แถบลาวาประดับด้านหลังและริมนอกซ้ายของสไลเดอร์เดิม ไม่เพิ่มสไลเดอร์หรือระบบจำลองซ้อน */
+   tube(t=>[rear+.095,.66+.42*(1-t),-.09+.06*Math.sin(t*Math.PI),.042],(t)=>t<.5?pal.w3:pal.w2,far?4:7);
+   if(!far)tube(t=>[-.50+.62*t,.62-.48*t,-.635,.036],(t)=>t<.5?pal.cap:pal.w2,6);
+  }else if(bpTh==="eight_arm_octopus"){
+   /* ปลาหมึกแปดแขน: โดมหัวด้านหลังและแขนเป่าลม 8 แขนแยกชัดภายในกรอบฐาน เว้นทางเข้าและพื้นที่เล่นเปิด */
+   cushion(rear,.68,0,.122,.42,.52,pal.w0,far?8:12,far?3:4);
+   /* แขนทั้ง 8 แขน (ฝั่งซ้าย 4 และฝั่งขวา 4) ชิดแนวผนังและโค้งขึ้นมุมหน้า */
+   const arms=[
+    [-1,-.58,-.34,.22,.46],[1,-.58,-.34,.22,.46],
+    [-1,-.24,.02,.20,.38],[1,-.24,.02,.20,.38],
+    [-1,.14,.40,.20,.38],[1,.14,.40,.20,.38],
+    [-1,.52,.66,.22,.72],[1,.52,.66,.22,.72]
+   ];
+   for(let ai=0;ai<arms.length;ai++){
+    const [s,x0,x1,y0,y1]=arms[ai];
+    tube(t=>[x0+(x1-x0)*t,y0+(y1-y0)*Math.sin(t*Math.PI*.85),s*(r-.02-.04*Math.sin(t*Math.PI)),.056-.012*t],
+     (_,j)=>j===0?pal.seam:ai%2?pal.w1:pal.w2,far?2:5);
+   }
+   if(!far){
+    for(const s of [-1,1]){
+     cushion(rear+.105,.76,s*.20,.028,.062,.056,pal.seam,6,3);
+     cushion(rear+.122,.76,s*.20,.016,.038,.032,0x1e1b4b,5,3);
+    }
+   }
+  }
  }
 }
-if(isMelon||isUfo){roundedHouse(false);roundedHouse(true)}
+if(isRounded){roundedHouse(false);roundedHouse(true)}
 else{
 for(const sign of [-1,1]){
  const z=sign*(hS-cr),x=cr-hS;
@@ -2006,7 +2141,7 @@ for(let k=0;k<risers;k++){
  pushLocal(unitBox,bx,by,bz,cs,sn,yaw,sx,bottom+h/2,climbZCenter,run+.001,h,climb15,pal.climb,0,0,bpWallPos,bpWallCol);
  pushLocal(unitCyl,bx,by,bz,cs,sn,yaw,sx,sy-.024,climbZCenter,run*1.09,climb15,.05,k%2?pal.climb:pal.seam,Math.PI/2,0,bpWallPos,bpWallCol);
 }
-const ballCols=isMelon||isUfo?[pal.cap,pal.w1,pal.w2,pal.w3,pal.seam,pal.tower]:isSpace?[0x38bdf8,0x818cf8,0xfacc15,0x22d3ee,0xc084fc,0xf472b6]:[0xef4444,0x3b82f6,0xfacc15,0x22c55e,0xf97316,0xec4899];
+const ballCols=isRounded?[pal.cap,pal.w1,pal.w2,pal.w3,pal.seam,pal.tower]:isSpace?[0x38bdf8,0x818cf8,0xfacc15,0x22d3ee,0xc084fc,0xf472b6]:[0xef4444,0x3b82f6,0xfacc15,0x22c55e,0xf97316,0xec4899];
 for(let k=0;k<32;k++){
 const lx=.06*sc+(.34*sc)*rngColor()+(rngColor()-.5)*(.10*sc);
 const lz=(rngColor()-.5)*(S-.26*sc);
@@ -2643,7 +2778,7 @@ dispose
 };
 }
 /* ใช้ลำดับเดียวต่อเซสชัน ไม่เปลี่ยนตามลำดับโหลดหรือระดับรายละเอียด */
-export const BALL_PIT_THEMES=Object.freeze(["space_adventure","rainbow_castle","watermelon","alien_ufo"]);
+export const BALL_PIT_THEMES=Object.freeze(["space_adventure","rainbow_castle","watermelon","alien_ufo","phulae_pineapple","blue_whale","giant_pumpkin","sleeping_cat","pirate_ship","rainbow_donut","candy_volcano","eight_arm_octopus"]);
 const themeSlots=["chiang_saen_walking_street","thursday_klongthom","sunday_morning_market","sinsomboon_market"];
 export function getSessionBallPitTheme(id,seed){
  const order=shuffle(makeRng(getSessionSeed(seed),0x51a7b3c9),BALL_PIT_THEMES);
