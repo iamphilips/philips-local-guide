@@ -503,35 +503,35 @@ function admit(g,warm,baseS=0,leg=0){
 /* ระบบเดินอิสระบนกราฟช่องทางเดินสำหรับตลาดแบบพื้นที่ปิด (ไม่ใช้เส้นตรงหัว-ท้ายของถนนคนเดิน) */
 const areaG=market.areaWalkGraph||null;
 const _staggerV=(id)=>{if(!cfg.staggerFade)return 1;const t=.12+.24*(id%7)/6,r=.66+.24*(id%7)/6;if(openAlpha<=t)return 0;if(openAlpha>=r)return 1;const n=(openAlpha-t)/(r-t);return n*n*(3-2*n)};
-const _areaPath=(fromId,toId)=>{if(!areaG||fromId===toId)return[toId];const vis=new Set([fromId]),q=[[fromId]];while(q.length){const path=q.shift(),u=path[path.length-1];for(const v of areaG.nodes[u].adj){if(v===toId)return[...path,v];if(!vis.has(v)){vis.add(v);q.push([...path,v])}}}return[toId]};
+const _areaPath=(fromId,toId)=>{if(!areaG||fromId===toId)return[toId];const vis=new Set([fromId]),q=[[fromId]];while(q.length){const path=q.shift(),u=path[path.length-1];for(const v of areaG.nodes[u].adj){if(v===toId)return[...path,v];if(!vis.has(v)){vis.add(v);q.push([...path,v])}}}return areaG.hallGraph?[]:[toId]};
 const _areaSpawnGate=()=>{
  if(!areaG||!areaG.gates.length||!free.length)return false;
  let gn=null,intent=null,planGoals=null;
- if(areaG.hallGraph&&areaG.buildingGates?.length){
-  const sp=areaG.sourcePriority||{road:80,building:20};
-  const roadProb=(sp.road||80)/Math.max(1,(sp.road||80)+(sp.building||20));
-  const fromBuilding=rngBehav()>=roadProb;
-  if(fromBuilding){
-   const bn=areaG.nodes[areaG.buildingGates[0]];
-   if(bn&&!occupiedBy(null,bn.x,bn.z,.23)){
-    gn=bn;
-    const ut=pick(areaG.uturnNodes),aisle=pick(areaG.aisleNodes);
-    intent="building_to_stalls_to_road_to_building";
-    planGoals=[aisle,ut,areaG.gates[1],bn.id];
-   }
+ if(areaG.hallGraph&&areaG.mainInteriorNodes?.length){
+  /* ทางเข้า-ออกภายนอก 100% จากริมถนนปลอดภัยเท่านั้น (ห้าม spawn ผู้ฅนใหม่ในอาคาร) */
+  const start=Math.floor(rngBehav()*areaG.gates.length);
+  for(let i=0;i<areaG.gates.length;i++){
+   const n=areaG.nodes[areaG.gates[(start+i)%areaG.gates.length]];
+   if(n.road&&!occupiedBy(null,n.x,n.z,.23)){gn=n;break}
   }
-  if(!gn){
-   const start=Math.floor(rngBehav()*areaG.gates.length);
-   for(let i=0;i<areaG.gates.length;i++){
-    const n=areaG.nodes[areaG.gates[(start+i)%areaG.gates.length]];
-    if(n.road&&!occupiedBy(null,n.x,n.z,.23)){gn=n;break}
-   }
-   if(gn){
-    const rRoll=rngBehav(),bGate=areaG.buildingGates[0],aisle=pick(areaG.aisleNodes),ut=pick(areaG.uturnNodes);
-    if(rRoll<.22){intent="road_to_building";planGoals=[areaG.doorNode,bGate];}
-    else if(rRoll<.52){intent="road_to_stalls_to_building";planGoals=[aisle,areaG.doorNode,bGate];}
-    else if(rRoll<.76){intent="free_exploration";planGoals=[aisle,pick(areaG.aisleNodes)];}
-    else{intent="market_end_to_safe_road_edge_to_market";planGoals=[aisle,ut,pick(areaG.gates),pick(areaG.aisleNodes)];}
+  if(gn){
+   const rRoll=rngBehav(),fPort=areaG.frontPortalNode,mNode=pick(areaG.mainInteriorNodes),aisle=pick(areaG.aisleNodes),ut=pick(areaG.uturnNodes),exitGate=pick(areaG.gates);
+   if(rRoll<.22){
+    intent="road_to_main_to_road";
+    planGoals=[fPort,mNode,fPort,exitGate];
+   }else if(rRoll<.48){
+    intent="road_to_stalls_to_main_to_road";
+    planGoals=[aisle,fPort,mNode,fPort,exitGate];
+   }else if(rRoll<.68){
+    /* ผู้ฅนที่เข้าอาคารหลักแล้วเดินวนออกดูแผงภายนอก -> ขอบถนนปลอดภัย -> กลับเข้าอาคารหลักก่อนออกทางถนน */
+    intent="main_to_stalls_to_road_to_main";
+    planGoals=[fPort,mNode,fPort,aisle,ut,pick(areaG.gates),fPort,mNode,fPort,exitGate];
+   }else if(rRoll<.84){
+    intent="free_exploration";
+    planGoals=[aisle,pick(areaG.frontInteriorNodes),pick(areaG.aisleNodes)];
+   }else{
+    intent="market_end_to_safe_road_edge_to_market";
+    planGoals=[aisle,ut,pick(areaG.gates),pick(areaG.aisleNodes)];
    }
   }
  }else{
@@ -698,15 +698,15 @@ const _areaStep=(v,dt,opening)=>{
    while(v.hallGoals.length&&v.hallGoals[0]===v.aNode)v.hallGoals.shift();
    if(v.hallGoals.length){
     const nextTgt=v.hallGoals.shift();
-    v.aPath=_areaPath(v.aNode,nextTgt).slice(1);v.aTrips++;v.aExiting=!v.hallGoals.length&&(g.buildingGates?.includes(nextTgt)||g.gates.includes(nextTgt));
-   }else if(g.buildingGates?.includes(v.aNode)||g.gates.includes(v.aNode)){v._commitRelease=!0;return}
+    v.aPath=_areaPath(v.aNode,nextTgt).slice(1);v.aTrips++;v.aExiting=!v.hallGoals.length&&g.gates.includes(nextTgt);
+   }else if(g.gates.includes(v.aNode)){v._commitRelease=!0;return}
    if(!v.aPath.length){v.aStopT=.25;v.speed=0;return}
-  }else if(g.hallGraph&&(!opening||(v.hallIntent==="road_to_building"||v.hallIntent==="road_to_stalls_to_building"||v.hallIntent==="building_to_stalls_to_road_to_building")&&g.buildingGates?.includes(v.aNode))){
-   if(g.buildingGates?.includes(v.aNode)||g.gates.includes(v.aNode)){v._commitRelease=!0;return}
+  }else if(g.hallGraph&&!opening){
+   if(g.gates.includes(v.aNode)){v._commitRelease=!0;return}
    const exitId=pick(g.gates);
    v.aPath=_areaPath(v.aNode,exitId).slice(1);v.aExiting=true;
   }else if(g.gates.length&&(!opening||v.aTrips>=3+Math.floor(rngBehav()*4))){
-   const gId=g.hallGraph&&rngBehav()<.25&&g.buildingGates?.length?g.buildingGates[0]:pick(g.gates);
+   const gId=pick(g.gates);
    if(v.aNode===gId){v._commitRelease=!0;return}
    v.aPath=_areaPath(v.aNode,gId).slice(1);v.aExiting=true;
   }else{
@@ -780,6 +780,7 @@ const _areaStep=(v,dt,opening)=>{
      const nextId=alt[Math.floor(rngBehav()*alt.length)];
      const goal=v.aPath[v.aPath.length-1];
      const reroute=_areaPath(nextId,goal);
+     if(g.hallGraph&&!reroute.length){considerVisitorRecovery(v,"_areaStep:no_path",areaBlocker);return;}
      v.aPath=[nextId,...reroute.slice(1)];
      v._areaRerouteAt=simTime;metrics.deadlockRecoveries++;metrics.replanCount++;
      coreRecovery.report({domain:"pedestrian",actorId:v.ag.id,module:"ระบบการเดินตลาด",x:v.x,z:v.z,state:v.gateState,reason:"AREA_NODE_BLOCKED",gate:"_areaStep:reroute",stuckSec:v.stuckT,simTime,action:"reroute_graph",result:"replanned"});
@@ -790,7 +791,7 @@ const _areaStep=(v,dt,opening)=>{
    return;
   }
   let cy=groundY(chosenX,chosenZ);
-  const from=g.nodes[v.aNode],road=tn.road?tn:from?.road?from:null;
+  const from=g.nodes[v.aNode],road=!g.hallGraph&&(tn.road?tn:from?.road?from:null);
   if(road&&Number.isFinite(road.y)){
    const u=Math.max(0,1-Math.hypot(chosenX-road.x,chosenZ-road.z)/.55);
    cy+=(road.y-cy)*u;
@@ -812,6 +813,14 @@ const _areaStep=(v,dt,opening)=>{
  v.alpha=v.aExiting&&v.aPath.length<=1?baseA*Math.min(1,remToNode/.45):baseA*v.aFadeIn;
 };
 function warmStart(n){
+ if(areaG?.hallGraph){
+  /* F2: เฉพาะตลาดสินสมบูรณ์ (hallGraph) รับผู้ฅนเริ่มต้นผ่าน _areaSpawnGate จาก ROAD_SAFE_EDGE เท่านั้น ห้ามเกิดในอาคารหรือกลางแผง */
+  const maxInit=Math.min(n,areaG.gates.length);
+  for(let k=0;k<maxInit&&free.length;k++){
+   if(_areaSpawnGate())metrics.preloaded++;
+  }
+  return;
+ }
  if(areaG){
   const inner=shuffle(rngBehav,areaG.nodes.filter(x=>!x.road&&x.tag!=="gate_left"&&x.tag!=="gate_right"&&x.adj.length));
   for(let k=0;k<inner.length&&free.length&&metrics.preloaded<n;k++){
@@ -846,6 +855,7 @@ function release(v){
  removePedSpatial(v);clearStop(v);activate(v.ag,false);v.gateState="INACTIVE";v.alpha=0;v.speed=0;
  v.turning=false;v.cross=0;v.stuckT=0;v._recoveryFade=false;v._recoveryReported=false;
  v.route=null;v.groupMembers=null;v.itinerary=null;v.targetStall=null;v.ag.alpha=0;v.ag.pos.set(0,0,0);
+ v.hallGoals=null;v.hallIntent=null;v.hallSource=null;
  if(v.originGate)metrics[v.originGate+"Exits"]++;v.originGate=null;
 }
 function stop(v,a){
