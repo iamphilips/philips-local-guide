@@ -108,7 +108,8 @@ if(!market.areaWalkGraph)for(let s=1.45;s<totalLen-1.45;s+=step){
  if(segClear(aim.x,aim.z,aux.x,aux.z,rad+.055))crossings.push(s)
 }
 
-const vendorCount=finalStalls.length;
+const vendorStalls=(cfg.interiorVendors&&Array.isArray(market.interiorStalls)&&market.interiorStalls.length)?[...finalStalls,...market.interiorStalls.filter(s=>s.vendorAnchor)]:finalStalls;
+const vendorCount=vendorStalls.length;
 const childCount=ballPit?(3+Math.floor(rngBehav()*3)):0;
 const maxVisitors=(market.areaWalkGraph&&(marketId==="thursday_klongthom"||cfg.layoutMode==="roadside_hall"))?Math.max(8,Math.min(24,Number.isFinite(cfg.visitorPoolMax)?cfg.visitorPoolMax:16)):Math.max(24,Math.min(48,Number.isFinite(cfg.visitorPoolMax)?cfg.visitorPoolMax:38));
 const unregisterZone=registerBalloonZone(market);
@@ -122,9 +123,9 @@ const childOwners=[];
 const visitorOwners=[];
 let nextAgentId=1;
 
-/* แม่ค้าประจำ 100% (vendorCount === finalStalls.length) */
+/* แม่ค้าประจำ 100% (แผงภายนอก + แผงภายในเมื่อเปิดใช้ interiorVendors จาก factory กลางเดิม) */
 for(let i=0;i<vendorCount;i++){
-const st=finalStalls[i],va=st.vendorAnchor;
+const st=vendorStalls[i],va=st.vendorAnchor;
 const ag=agent(nextAgentId++,marketId,((i%3)+1));
 ag.role="vendor";ag.market=true;ag.seated=!!va.seated;
 ag.pos={x:va.x,y:va.y,z:va.z};
